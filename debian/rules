@@ -1,0 +1,15 @@
+#!/usr/bin/make -f
+# osmo-banc-pmos: the pmos tree as is, into /opt/GSM/pmos (the path the whole bench uses),
+# commands linked by debian/links. Nothing to build.
+REPO := pmos
+DEST := debian/osmo-banc-pmos/opt/GSM/$(REPO)
+
+%:
+	dh $@
+
+override_dh_auto_clean override_dh_auto_build override_dh_auto_test:
+	@:
+
+override_dh_auto_install:
+	install -d $(DEST)
+	tar --exclude=./debian --exclude=./dist --exclude=./.git --exclude=./.github --exclude=./.gitignore -cf - . | tar -C $(DEST) -xf -

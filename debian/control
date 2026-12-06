@@ -1,0 +1,14 @@
+Source: osmo-banc-pmos
+Section: misc
+Priority: optional
+Maintainer: bbaranoff <bastienbaranoff@hotmail.fr>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+Homepage: https://github.com/bbaranoff/pmos
+Rules-Requires-Root: no
+
+Package: osmo-banc-pmos
+Architecture: all
+Depends: ${misc:Depends}, bash
+Description: postmarketOS phone of the GSM bench
+ Build, install and run the postmarketOS image of the bench (osmo-pmos commands).

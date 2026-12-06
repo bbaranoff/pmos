@@ -1,0 +1,5 @@
+opt/GSM/pmos/tools/osmo-pmos.sh usr/bin/osmo-pmos
+opt/GSM/pmos/tools/osmo-pmos-build.sh usr/bin/osmo-pmos-build
+opt/GSM/pmos/tools/osmo-pmos-install.sh usr/bin/osmo-pmos-install
+opt/GSM/pmos/tools/osmo-pmos-qemu.sh usr/bin/osmo-pmos-qemu
+opt/GSM/pmos/tools/osmo-pmos-setup.sh usr/bin/osmo-pmos-setup
