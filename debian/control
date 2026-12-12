@@ -10,5 +10,6 @@ Rules-Requires-Root: no
 Package: osmo-banc-pmos
 Architecture: all
 Depends: ${misc:Depends}, bash
+Recommends: osmo-gtk
 Description: postmarketOS phone of the GSM bench
  Build, install and run the postmarketOS image of the bench (osmo-pmos commands).

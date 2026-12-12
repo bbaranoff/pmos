@@ -1,0 +1,26 @@
+# osmo-pmos.desktop - launcher: the bench phone, a postmarketOS VM plugged on the bench modem
+# (osmo-pmos up). Installed by osmo-banc-pmos into /usr/share/applications; osmo-pmos and
+# osmo-pmos-build are commands of this package, osmo-gtk-run of osmo-gtk (the bench window).
+[Desktop Entry]
+Type=Application
+Name=Le telephone du banc (postmarketOS)
+Comment=Une VM postmarketOS/XFCE4 branchee sur le modem du banc - osmo-pmos up
+Exec=osmo-gtk-run --tty --root --title "Telephone (postmarketOS)" -- osmo-pmos up
+TryExec=osmo-gtk-run
+Icon=phone
+Terminal=false
+Categories=Network;Telephony;
+Keywords=postmarketos;pmos;qemu;modem;gsm;telephone;
+Actions=status;stop;build;
+
+[Desktop Action status]
+Name=Etat du telephone (osmo-pmos status)
+Exec=osmo-gtk-run --root --keep-open --title "Etat du telephone" -- osmo-pmos status
+
+[Desktop Action stop]
+Name=Arreter le telephone (osmo-pmos stop)
+Exec=osmo-gtk-run --root --close-on-exit --title "Arret du telephone" -- osmo-pmos stop
+
+[Desktop Action build]
+Name=Construire l image (noyau PPP + pmbootstrap install)
+Exec=osmo-gtk-run --tty --title "Image postmarketOS (build)" -- osmo-pmos-build --no-launch

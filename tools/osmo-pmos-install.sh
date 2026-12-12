@@ -150,6 +150,11 @@ pmos_launchers() {
     # asks questions) - no favourite opens a terminal.
     # The icons: the VM in both formats, the stop, the modem re-plug (same
     # .desktop files as update.sh / osmo-extras-install.sh, one source here).
+    # osmo-banc-pmos ships them (data/desktop): a file of a package is not rewritten here
+    if dpkg-query -S /usr/share/applications/osmo-pmos.desktop >/dev/null 2>&1; then
+        _p_ok "lanceurs : /usr/local/bin/osmo-pmos, osmo-pmos-qemu, osmo-pmos-setup, osmo-pmos-build, pmbootstrap ; .desktop du paquet osmo-banc-pmos"
+        return 0
+    fi
     install -d /usr/share/applications
     cat > /usr/share/applications/osmo-pmos.desktop <<'PMD'
 [Desktop Entry]

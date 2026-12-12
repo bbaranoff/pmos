@@ -1,0 +1,25 @@
+# osmo-pmos-smartphone.desktop - launcher: the postmarketOS VM in the smartphone format (720x1440), the modem and the
+# voice plugged by themselves (osmo-pmos-qemu). Commands of osmo-banc-pmos, osmo-gtk-run of osmo-gtk.
+[Desktop Entry]
+Type=Application
+Name=Telephone du banc - smartphone
+Comment=La VM postmarketOS au format smartphone (720x1440), le modem et la voix branches tout seuls
+Exec=osmo-gtk-run --tty --title "Telephone du banc (VM)" -- env OSMO_PMOS_RES=720x1440 osmo-pmos-qemu
+TryExec=osmo-gtk-run
+Icon=phone
+Terminal=false
+Categories=Network;Telephony;
+Keywords=postmarketos;pmos;qemu;modem;gsm;telephone;smartphone;
+Actions=stop;setup;nomodem;
+
+[Desktop Action stop]
+Name=Arreter le telephone (osmo-pmos-qemu stop)
+Exec=osmo-gtk-run --close-on-exit --title "Arret du telephone" -- osmo-pmos-qemu stop
+
+[Desktop Action setup]
+Name=Rebrancher le modem et la voix (osmo-pmos-setup)
+Exec=osmo-gtk-run --tty --title "Modem et voix du telephone" -- osmo-pmos-setup
+
+[Desktop Action nomodem]
+Name=VM seule, sans modem
+Exec=osmo-gtk-run --tty --title "Telephone du banc (VM)" -- env OSMO_PMOS_RES=720x1440 OSMO_PMOS_MODEM=0 osmo-pmos-qemu

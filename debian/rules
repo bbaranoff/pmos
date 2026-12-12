@@ -1,6 +1,6 @@
 #!/usr/bin/make -f
 # osmo-banc-pmos: the pmos tree as is, into /opt/GSM/pmos (the path the whole bench uses),
-# commands linked by debian/links. Nothing to build.
+# commands linked by debian/links, launchers (data/desktop) into /usr/share/applications. Nothing to build.
 REPO := pmos
 DEST := debian/osmo-banc-pmos/opt/GSM/$(REPO)
 
@@ -13,3 +13,5 @@ override_dh_auto_clean override_dh_auto_build override_dh_auto_test:
 override_dh_auto_install:
 	install -d $(DEST)
 	tar --exclude=./debian --exclude=./dist --exclude=./.git --exclude=./.github --exclude=./.gitignore -cf - . | tar -C $(DEST) -xf -
+	# the launchers: the phone (osmo-pmos up) and the VM in its two formats
+	for d in osmo-pmos osmo-pmos-smartphone osmo-pmos-tablette; do install -D -m644 data/desktop/$$d.desktop debian/osmo-banc-pmos/usr/share/applications/$$d.desktop; done
