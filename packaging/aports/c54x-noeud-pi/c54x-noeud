@@ -1,0 +1,92 @@
+#!/bin/bash
+# c54x-noeud - LE NOEUD GSM DU PI (paquet c54x-noeud-pi) : le banc du paquet
+# Debian operator-dsp (interface, osmocom, pbx, dspcon, qosmocon, mobile),
+# lance par osmo-all, sur ce Pi, pour son propre telephone (c54x-tel, noeud
+# 127.0.0.1).
+#
+#   c54x-noeud preparer   une fois : le firmware de la couche 1 (qosmocon --dl-l1-web,
+#                         github.com/bbaranoff/firmware), les configurations du banc
+#   c54x-noeud start      le banc (osmo-all $OSMO_ALL_ARGS), A5/1 impose
+#   c54x-noeud stop | status | attach
+#
+# Reglages : /etc/c54x/noeud-pi.conf (OSMO_ALL_ARGS, defaut « --rom-free pbx a51 »).
+# REGLES DU NOEUD, non negociables ici :
+#   - chiffrement A5/1 seulement, jamais A5/0 : ENCRYPTION="a5 1" pour le rendu
+#     des configurations, « a51 » d'osmo-all (MSC et BSC en A5/1, authentification
+#     exigee), et toute ligne « encryption » des fichiers du MSC/BSC ramenee a a5 1 ;
+#   - SIP jamais hors du Pi/LAN : Asterisk et osmo-sip-connector se parlent sur
+#     127.0.0.1, le pare-feu de postmarketOS (nftables, policy drop) n'ouvre pas
+#     5060 ; osmo-web n'ecoute que sur 127.0.0.1.
+set -uo pipefail
+CONF=/etc/c54x/noeud-pi.conf
+OSMO_ALL_ARGS="--rom-free pbx a51"
+[ -r "$CONF" ] && . "$CONF"
+export GSM_ROOT="${GSM_ROOT:-/opt/GSM}"
+export ENCRYPTION="a5 1"
+FW="$GSM_ROOT/firmware/board/compal_e88/layer1.highram.bin"
+dire() { printf 'c54x-noeud : %s\n' "$*" >&2; }
+[ "$(id -u)" = 0 ] || { dire "a lancer en root (sudo c54x-noeud ${1:-})"; exit 1; }
+
+# a5 1 et rien d'autre dans les fichiers du MSC et du BSC
+a51_fichiers() {
+	local f
+	for f in /etc/osmocom/osmo-msc.cfg /etc/osmocom/osmo-bsc.cfg; do
+		[ -f "$f" ] || continue
+		grep -qE '^[[:space:]]*encryption[[:space:]]+a5[[:space:]]' "$f" || continue
+		sed -i -E 's/^([[:space:]]*)encryption[[:space:]]+a5[[:space:]].*$/\1encryption a5 1/' "$f"
+	done
+	# A5/1 demande la Kc : l'authentification n'est jamais facultative
+	f=/etc/osmocom/osmo-msc.cfg
+	[ -f "$f" ] && sed -i -E 's/^([[:space:]]*)authentication[[:space:]]+optional[[:space:]]*$/\1authentication required/' "$f"
+	return 0
+}
+
+# les options d'osmo-all : jamais --no-rom sans a51, toujours a51
+args() {
+	local a out=""
+	for a in $OSMO_ALL_ARGS; do
+		case "$a" in tmux|--tmux|--attach) ;; *) out="$out $a" ;; esac
+	done
+	case " $out " in *" a51 "*) ;; *) out="$out a51" ;; esac
+	echo "$out"
+}
+
+case "${1:-status}" in
+preparer)
+	modprobe sctp 2>/dev/null || dire "module sctp absent : le noyau doit avoir CONFIG_IP_SCTP (M3UA)"
+	if [ ! -s "$FW" ]; then
+		dire "firmware de la couche 1 : qosmocon --dl-l1-web"
+		qosmocon --dl-l1-web || { dire "telechargement du firmware impossible (reseau ?)"; exit 1; }
+	fi
+	/opt/GSM/operator/install_configs --auto || true
+	a51_fichiers
+	dire "pret : systemctl start c54x-noeud (ou c54x-noeud start)"
+	;;
+start)
+	[ -s "$FW" ] || { dire "firmware absent ($FW) : une fois, sudo c54x-noeud preparer"; exit 1; }
+	modprobe sctp 2>/dev/null || true
+	[ -e /proc/net/sctp ] || { dire "pas de SCTP dans ce noyau : le reseau Osmocom (M3UA) ne peut pas demarrer"; exit 1; }
+	/opt/GSM/operator/install_configs --auto >/dev/null 2>&1 || true
+	a51_fichiers
+	# shellcheck disable=SC2046
+	exec osmo-all $(args)
+	;;
+stop)
+	osmo-all stop || true
+	pbx stop >/dev/null 2>&1 || true
+	osmocom stop >/dev/null 2>&1 || true
+	interface stop >/dev/null 2>&1 || true
+	;;
+status)
+	osmo-all status; rc=$?
+	osmocom status 2>/dev/null || true
+	exit $rc
+	;;
+a51)	# (paquet) les configurations du banc, en A5/1
+	/opt/GSM/operator/install_configs --auto >/dev/null 2>&1 || true
+	a51_fichiers
+	;;
+attach) exec osmo-all attach ;;
+-h|--help|help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//' ;;
+*) dire "commande inconnue : $1 (preparer, start, stop, status, attach)"; exit 2 ;;
+esac

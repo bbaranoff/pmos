@@ -1,0 +1,73 @@
+# c54x-noeud-pi : LE PI HEBERGE SON PROPRE NOEUD GSM. Le banc du paquet Debian
+# operator-dsp (depot operator-full), en paquets postmarketOS : le reseau
+# Osmocom (osmo-stp/hlr/mgw/msc/bsc/bts-trx), le PBX (Asterisk,
+# osmo-sip-connector), l'air (osmo-banc-interface), le telephone emule
+# (c54x-exe : dspcon ; qosmo : qosmocon ; osmocom-bb-host : mobile), osmo-all,
+# et osmo-web sur 127.0.0.1:8080, le noeud que c54x-tel choisit (« Le noeud de
+# ce Pi »). Active a l'installation : c54x-osmo-web.service et c54x-noeud.service
+# (ce dernier attend le firmware de la couche 1 : sudo c54x-noeud preparer).
+# A5/1 seulement (jamais A5/0), SIP jamais hors du Pi (voir c54x-noeud).
+# Hors paquet, a la demande : la ROM TI du DSP (dspcon --dl-rom-web ; la ROM
+# libre est dans c54x-exe) et le firmware (qosmocon --dl-l1-web).
+pkgname=c54x-noeud-pi
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="c54x.org : le noeud GSM du Pi (le banc operator-dsp, osmo-web local)"
+url="https://c54x.org"
+arch="aarch64 x86_64"
+license="GPL-3.0-or-later"
+options="!check"
+depends="
+	osmo-banc-operator
+	osmo-banc-pbx
+	osmo-banc-interface
+	osmocom-bb-host
+	qosmo
+	c54x-exe
+	osmo-stp
+	osmo-hlr
+	osmo-mgw
+	osmo-msc
+	osmo-bsc
+	osmo-bts
+	osmo-sip-connector
+	asterisk
+	pulseaudio-utils
+	socat
+	tmux
+	iproute2
+	curl
+	osmo-all
+	osmo-gtk
+	"
+install="$pkgname.post-install $pkgname.post-upgrade $pkgname.pre-deinstall"
+source="
+	c54x-noeud
+	noeud-pi.conf
+	c54x-noeud.service
+	c54x-osmo-web.service
+	c54x-noeud-modules.conf
+	c54x-noeud-tmpfiles.conf
+	c54x-noeud.preset
+	"
+
+package() {
+	install -Dm755 "$srcdir"/c54x-noeud "$pkgdir"/usr/bin/c54x-noeud
+	install -Dm644 "$srcdir"/noeud-pi.conf "$pkgdir"/etc/c54x/noeud-pi.conf
+	install -Dm644 "$srcdir"/c54x-noeud.service \
+		"$pkgdir"/usr/lib/systemd/system/c54x-noeud.service
+	install -Dm644 "$srcdir"/c54x-osmo-web.service \
+		"$pkgdir"/usr/lib/systemd/system/c54x-osmo-web.service
+	install -Dm644 "$srcdir"/c54x-noeud-modules.conf \
+		"$pkgdir"/usr/lib/modules-load.d/c54x-noeud.conf
+	install -Dm644 "$srcdir"/c54x-noeud.preset \
+		"$pkgdir"/usr/lib/systemd/system-preset/80-c54x-noeud.preset
+	install -Dm644 "$srcdir"/c54x-noeud-tmpfiles.conf \
+		"$pkgdir"/usr/lib/tmpfiles.d/c54x-noeud.conf
+	# la marque que c54x-tel lit pour proposer « Le noeud de ce Pi »
+	install -Dm644 /dev/null "$pkgdir"/etc/c54x/noeud-local
+}
+
+# filled by tools/osmo-pmos-rpi.sh (pmbootstrap checksum) in its pmaports copy
+sha512sums="
+"

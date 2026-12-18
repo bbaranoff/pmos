@@ -12,6 +12,10 @@
 #   ... | sudo sh -s -- --noeud http://IP:PORT      the phone goes through THIS node
 #                                                    (default: c54x.org; changeable
 #                                                    in Téléphone c54x, menu « Nœud… »)
+#   ... | sudo sh -s -- --noeud local   the Pi's OWN node (c54x-noeud-pi, v2:
+#                                    osmo-web on 127.0.0.1:8080; once, then:
+#                                    sudo c54x-noeud preparer)
+#   ... | sudo sh -s -- --sans-noeud     without the Pi's own GSM node (v1)
 #   ... | sudo sh -s -- --sans-autologin   phrog's PIN screen at boot (default:
 #                                    the Phosh session opens by itself)
 #   ... | sudo sh -s -- --hdmi       HDMI screen only (default: the 3.5" TFT,
@@ -27,6 +31,7 @@
 set -eu
 
 NOEUD=""
+SANS_NOEUD=0
 ECRAN=tft
 AUTOLOGIN=on
 while [ $# -gt 0 ]; do
@@ -34,14 +39,16 @@ while [ $# -gt 0 ]; do
 		--noeud|--node) [ $# -ge 2 ] || { echo "--noeud : il faut une adresse (http://IP:PORT)" >&2; exit 1; }
 			NOEUD="$2"; shift 2 ;;
 		--noeud=*|--node=*) NOEUD="${1#*=}"; shift ;;
+		--sans-noeud) SANS_NOEUD=1; shift ;;
 		--hdmi) ECRAN=hdmi; shift ;;
 		--tft) ECRAN=tft; shift ;;
 		--sans-autologin) AUTOLOGIN=off; shift ;;
 		--autologin) AUTOLOGIN=on; shift ;;
-		-h|--help) sed -n '2,20p' "$0" 2>/dev/null || true; exit 0 ;;
-		*) echo "option inconnue : $1 (--noeud ADRESSE, --tft, --hdmi, --sans-autologin)" >&2; exit 1 ;;
+		-h|--help) sed -n '2,24p' "$0" 2>/dev/null || true; exit 0 ;;
+		*) echo "option inconnue : $1 (--noeud ADRESSE|local, --sans-noeud, --tft, --hdmi, --sans-autologin)" >&2; exit 1 ;;
 	esac
 done
+[ "$NOEUD" = local ] && NOEUD=http://127.0.0.1:8080
 
 URL="${OSMO_RPI_URL:-https://github.com/bbaranoff/osmo-operator/releases/download/pmos-image}"
 TAR=rpi4-apks.tar
@@ -112,6 +119,17 @@ for d in /lib/modules/*/; do
 	[ -d "$d" ] && depmod -a "$(basename "$d")" 2>/dev/null || true
 done
 
+# the Pi's own GSM node (c54x-noeud-pi and the bench it brings): left out on
+# --sans-noeud (a node already installed is not removed)
+if [ "$SANS_NOEUD" = 1 ]; then
+	for p in c54x-noeud-pi libosmocore libosmo-netif libsmpp34 libosmo-sigtran osmo-stp libosmo-abis \
+		osmo-hlr osmo-hlr-libs osmo-mgw osmo-mgw-libs osmo-msc osmo-bsc osmo-bts osmo-sip-connector \
+		libosmo-gprs osmo-gapk osmocom-bb-host c54x-exe qosmo osmo-banc-pbx osmo-banc-operator \
+		osmo-banc-interface osmo-gtk osmo-all; do
+		rm -f pkgs/"$p"-[0-9]*.apk
+	done
+	bon "sans le noeud GSM du Pi (--sans-noeud)"
+fi
 dit "installation des paquets (apk)"
 apk add --upgrade pkgs/*.apk || arrete "apk add a echoue (voir ci-dessus) : rien n'est casse, relancer apres correction"
 bon "paquets installes : $(cd pkgs && ls *.apk | sed 's/\.apk$//' | tr '\n' ' ')"

@@ -1,0 +1,501 @@
+diff --git a/src/host/layer23/src/common/subscriber.c b/src/host/layer23/src/common/subscriber.c
+index f6aa05d5..fa00e2d5 100644
+--- a/src/host/layer23/src/common/subscriber.c
++++ b/src/host/layer23/src/common/subscriber.c
+@@ -16,6 +16,7 @@
+  */
+ 
+ #include <stdint.h>
++#include <stdlib.h>
+ #include <errno.h>
+ #include <string.h>
+ #include <arpa/inet.h>
+@@ -265,6 +266,17 @@ int gsm_subscr_generate_kc(struct osmocom_ms *ms, uint8_t key_seq, const uint8_t
+ 	struct gsm_subscriber *subscr = &ms->subscr;
+ 	struct osmobb_l23_subscr_sim_auth_resp_sig_data sd;
+ 	int rc;
++	static const uint8_t forced_rand[16];
++
++	/* force RAND=0 for the fixed COMP128v1 toy table
++	 * (see /root/deka/crack_toy.py) instead of the network's RAND.
++	 * FORCE_RAND is a presence-only switch: its value is never read, so
++	 * this can only ever force an all-zero RAND, never an arbitrary one.
++	 * Unset (default): rand is untouched, normal behavior. */
++	if (getenv("FORCE_RAND")) {
++		LOGP(DMM, LOGL_NOTICE, "FORCE_RAND set: using RAND=0 (toy mode)\n");
++		rand = forced_rand;
++	}
+ 
+ 	if (no_sim || subscr->sim_type == GSM_SIM_TYPE_NONE || !subscr->sim_valid) {
+ 		LOGP(DMM, LOGL_INFO, "Sending dummy authentication response\n");
+@@ -930,7 +942,7 @@ static int subscr_sim_plmnsel(struct osmocom_ms *ms, uint8_t *data,
+ 		plmn = talloc_zero(ms, struct gsm_sub_plmn_list);
+ 		if (!plmn)
+ 			return -ENOMEM;
+-		osmo_plmn_to_bcd(&data[0], &plmn->plmn);
++		osmo_plmn_from_bcd(&data[0], &plmn->plmn);
+ 		llist_add_tail(&plmn->entry, &subscr->plmn_list);
+ 
+ 		LOGP(DMM, LOGL_INFO, "received PLMN selector (mcc-mnc=%s) from SIM\n",
+@@ -1027,7 +1039,7 @@ static int subscr_sim_fplmn(struct osmocom_ms *ms, uint8_t *data,
+ 		na = talloc_zero(ms, struct gsm_sub_plmn_na);
+ 		if (!na)
+ 			return -ENOMEM;
+-		osmo_plmn_to_bcd(&data[0], &na->plmn);
++		osmo_plmn_from_bcd(&data[0], &na->plmn);
+ 		LOGP(DMM, LOGL_INFO, "received Forbidden PLMN %s from SIM\n",
+ 			osmo_plmn_name(&na->plmn));
+ 		na->cause = -1; /* must have a value, but SIM stores no cause */
+diff --git a/src/host/layer23/src/common/support.c b/src/host/layer23/src/common/support.c
+index 3e053713..a1c1c8bf 100644
+--- a/src/host/layer23/src/common/support.c
++++ b/src/host/layer23/src/common/support.c
+@@ -89,7 +89,24 @@ void gsm_support_init(struct osmocom_ms *ms)
+ 	sup->ch_cap = GSM_CAP_SDCCH_TCHF_TCHH;
+ 	sup->min_rxlev_dbm = -106; // TODO
+ 	sup->sync_to = 6; /* how long to wait sync (0.9 s) */
++	/* [2026-08-03] Reglable : sous emulation le DSP est ~96x trop lent, et 4 s
++	 * de mur ne couvrent qu'une fraction du temps GSM necessaire. Sans commande
++	 * VTY jusqu'ici, d'ou l'impossibilite de le regler depuis mobile.cfg.
++	 * CALYPSO_SCAN_TO=<secondes> ; absente = 4 = comportement d'origine.
++	 * Champ uint8_t -> plafonne a 255. Instrument de banc, pas une bequille :
++	 * aucune valeur radio n'est fabriquee. */
+ 	sup->scan_to = 4; /* how long to wait for all sysinfos (>=4 s) */
++	{
++		const char *e = getenv("CALYPSO_SCAN_TO");
++		if (e && *e) {
++			long v = strtol(e, NULL, 0);
++			if (v < 1) v = 1;
++			if (v > 255) v = 255;
++			sup->scan_to = (uint8_t)v;
++			printf("[support] CALYPSO_SCAN_TO=%u s (defaut 4)\n",
++			       sup->scan_to);
++		}
++	}
+ 	sup->dsc_max = 90; /* the specs defines 90 */
+ 
+ 	/* codec */
+diff --git a/src/host/layer23/src/mobile/gsm322.c b/src/host/layer23/src/mobile/gsm322.c
+index 3d0cc77d..3638eb37 100644
+--- a/src/host/layer23/src/mobile/gsm322.c
++++ b/src/host/layer23/src/mobile/gsm322.c
+@@ -493,10 +493,44 @@ static int gsm322_sync_to_cell(struct gsm322_cellsel *cs,
+ 
+ 	cs->sync_pending = 1;
+ 	l1ctl_tx_reset_req(ms, L1CTL_RES_T_FULL);
+-	return l1ctl_tx_fbsb_req(ms, cs->arfcn,
+-			L1CTL_FBSB_F_FB01SB, 100, 0,
+-			cs->ccch_mode,
+-			cs->list[cs->arfci].rxlev);
++
++	/* [2026-08-03] BUDGET D'UNE TENTATIVE FBSB, en TRAMES TDMA.
++	 *
++	 * Etait le litteral 100 : 100 trames = 461 ms de temps GSM, parfaitement
++	 * correct sur silicium. Mais sous emulation le tick TDMA du DSP tourne a
++	 * ~10 Hz au lieu de 217 (interpreteur c54x ~96x trop lent), donc ces
++	 * 100 trames valent ~10 s de temps REEL. Le firmware abandonne, envoie un
++	 * FBSB_CONF d'echec, la couche 3 loggue « Channel sync error » puis
++	 * « Cell selection failed », et gsm322_sync_to_cell() est rappelee — ce qui
++	 * re-emet le L1CTL_RESET_REQ ci-dessus. C'est CETTE boucle qui empeche le
++	 * DSP natif d'avoir une seule fenetre assez longue pour acquerir FB+SB.
++	 *
++	 * CE N'EST PAS UNE BEQUILLE : on ne fabrique aucun resultat DSP, aucune
++	 * detection, aucune valeur d'API. On empeche seulement le banc d'interrompre
++	 * son propre sujet toutes les ~8 s. Le juge reste intact : si le DSP ne
++	 * trouve rien, il ne trouvera toujours rien, simplement sans etre coupe.
++	 *
++	 * CALYPSO_FBSB_TIMEOUT=<trames> ; absente = 100 = comportement d'origine.
++	 * Champ uint16 cote protocole -> plafonne a 65535. En natif, viser large :
++	 * 20000 trames ~= 30 min de mur a 10 Hz, soit ~92 s de temps GSM simule. */
++	{
++		static int fbsb_to = -1;
++		if (fbsb_to < 0) {
++			const char *e = getenv("CALYPSO_FBSB_TIMEOUT");
++			long v = (e && *e) ? strtol(e, NULL, 0) : 100;
++			if (v < 1) v = 1;
++			if (v > 65535) v = 65535;
++			fbsb_to = (int)v;
++			if (fbsb_to != 100)
++				LOGP(DCS, LOGL_NOTICE, "FBSB timeout force a %d trames "
++				     "(defaut 100) — fenetre de synchro allongee pour le "
++				     "DSP emule ; aucun resultat n'est fabrique\n", fbsb_to);
++		}
++		return l1ctl_tx_fbsb_req(ms, cs->arfcn,
++				L1CTL_FBSB_F_FB01SB, (uint16_t)fbsb_to, 0,
++				cs->ccch_mode,
++				cs->list[cs->arfci].rxlev);
++	}
+ }
+ 
+ /* this is called whenever the serving cell is unselectied */
+@@ -1373,6 +1407,11 @@ static int gsm322_a_switch_on(struct osmocom_ms *ms, struct msgb *msg)
+ 
+ 	memset(&plmn->plmn, 0, sizeof(plmn->plmn));
+ 
++	/* back to the switched-on state: PLMN_SEARCH_END is only handled in A0.
++	 * Left in A6 (SIM re-inserted without RPLMN, e.g. SAP reconnect) the
++	 * search ends unhandled and the MS stays in PLMN search forever. */
++	new_a_state(plmn, GSM322_A0_NULL);
++
+ 	/* initiate search at cell selection */
+ 	LOGP(DSUM, LOGL_INFO, "Search for network\n");
+ 	LOGP(DPLMN, LOGL_INFO, "Switch on, no RPLMN, start PLMN search "
+diff --git a/src/host/layer23/src/mobile/vty_interface.c b/src/host/layer23/src/mobile/vty_interface.c
+index b5b31288..85201506 100644
+--- a/src/host/layer23/src/mobile/vty_interface.c
++++ b/src/host/layer23/src/mobile/vty_interface.c
+@@ -16,6 +16,7 @@
+  */
+ 
+ #include <string.h>
++#include <errno.h>
+ #include <stdlib.h>
+ #include <stdarg.h>
+ #include <unistd.h>
+@@ -42,6 +43,9 @@
+ #include <osmocom/bb/mobile/gsm44068_gcc_bcc.h>
+ #include <osmocom/vty/telnet_interface.h>
+ #include <osmocom/vty/misc.h>
++#include <sys/socket.h>
++#include <netinet/in.h>
++#include <arpa/inet.h>
+ 
+ struct cmd_node support_node = {
+ 	SUPPORT_NODE,
+@@ -552,6 +556,70 @@ DEFUN(call_num, call_num_cmd,
+ 	return CMD_SUCCESS;
+ }
+ 
++/* LoRa talkie (osmo-operator start.sh --lora): the channel of the radio link is
++ * a semaphore held by hand. "take" / "release" send a datagram to the voice
++ * relay (tools/osmo-hr-transcodeur.py --ptt-port, 127.0.0.1:5063 by default,
++ * OSMO_LORA_PTT=host:port to change it) and print its answer. */
++static int lora_ptt(struct vty *vty, const char *what)
++{
++	const char *spec = getenv("OSMO_LORA_PTT");
++	char host[64] = "127.0.0.1";
++	int port = 5063, fd, n;
++	struct sockaddr_in sa;
++	struct timeval tv = { .tv_sec = 0, .tv_usec = 300000 };
++	char buf[200];
++
++	if (spec && *spec) {
++		const char *c = strrchr(spec, ':');
++		if (c && c - spec < (int)sizeof(host)) {
++			memcpy(host, spec, c - spec);
++			host[c - spec] = '\0';
++			port = atoi(c + 1);
++		}
++	}
++	fd = socket(AF_INET, SOCK_DGRAM, 0);
++	if (fd < 0) {
++		vty_out(vty, "LoRa : socket : %s%s", strerror(errno), VTY_NEWLINE);
++		return CMD_WARNING;
++	}
++	memset(&sa, 0, sizeof(sa));
++	sa.sin_family = AF_INET;
++	sa.sin_port = htons(port);
++	if (inet_pton(AF_INET, host, &sa.sin_addr) != 1) {
++		vty_out(vty, "LoRa : adresse invalide %s%s", host, VTY_NEWLINE);
++		close(fd);
++		return CMD_WARNING;
++	}
++	setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
++	if (sendto(fd, what, strlen(what), 0, (struct sockaddr *)&sa, sizeof(sa)) < 0) {
++		vty_out(vty, "LoRa : envoi vers %s:%d : %s%s", host, port, strerror(errno), VTY_NEWLINE);
++		close(fd);
++		return CMD_WARNING;
++	}
++	n = recv(fd, buf, sizeof(buf) - 1, 0);
++	close(fd);
++	if (n <= 0) {
++		vty_out(vty, "LoRa : pas de reponse du relais voix (%s:%d) : start.sh --lora lance ?%s",
++			host, port, VTY_NEWLINE);
++		return CMD_WARNING;
++	}
++	buf[n] = '\0';
++	vty_out(vty, "LoRa : %s%s", buf, VTY_NEWLINE);
++	return CMD_SUCCESS;
++}
++
++DEFUN(lora_take, lora_take_cmd, "take",
++      "LoRa talkie : enregistrer ce qu'on dit (release l'envoie en un message)\n")
++{
++	return lora_ptt(vty, "take");
++}
++
++DEFUN(lora_release, lora_release_cmd, "release",
++      "LoRa talkie : envoyer l'enregistrement sur l'air, puis rendre le canal\n")
++{
++	return lora_ptt(vty, "release");
++}
++
+ DEFUN(call, call_cmd,
+       CALL_CMD " (emergency|answer|hangup|hold)",
+       CALL_CMD_DESC
+@@ -3005,6 +3073,8 @@ int ms_vty_init(void)
+ 	install_element(ENABLE_NODE, &network_select_cmd);
+ 	install_element(ENABLE_NODE, &call_num_cmd);
+ 	install_element(ENABLE_NODE, &call_cmd);
++	install_element(ENABLE_NODE, &lora_take_cmd);
++	install_element(ENABLE_NODE, &lora_release_cmd);
+ 	install_element(ENABLE_NODE, &call_retr_cmd);
+ 	install_element(ENABLE_NODE, &call_dtmf_cmd);
+ 	install_element(ENABLE_NODE, &call_params_data_type_rate_cmd);
+diff --git a/src/host/osmocon/osmocon.c b/src/host/osmocon/osmocon.c
+index 547f49fe..d8921885 100644
+--- a/src/host/osmocon/osmocon.c
++++ b/src/host/osmocon/osmocon.c
+@@ -1281,6 +1281,57 @@ static int un_tool_read(struct osmo_fd *fd, unsigned int flags)
+ 		c += rc;
+ 	}
+ 
++	/* === FILTRE Kc en amont du firmware (chiffrement A5) ===
++	 * Capture L1CTL_CRYPTO_REQ (mobile -> L1) et ecrit /dev/shm/calypso_kc
++	 * pour qemu_wrap (cipher UL) + si_bridge/grgsm (decipher DL).
++	 * Layout fichier (32o): [0..3]seq LE [4]algo [5]key_len=8 [6..13]Kc [14]key_seq(CKSN)
++	 * NE TOUCHE PAS au firmware. */
++	if (length >= 10 && buf[0] == 0x15 /* L1CTL_CRYPTO_REQ */) {
++		uint8_t algo = buf[8];
++		uint8_t klen = buf[9];
++		unsigned i;
++		fprintf(stderr, "[osmocon] CRYPTO_REQ FILTRE: len=%u algo=%u key_len=%u key=",
++			length, algo, klen);
++		for (i = 10; i < length && i < 32; i++)
++			fprintf(stderr, "%02x", buf[i]);
++		fprintf(stderr, "\n");
++		if (algo) {
++			static uint32_t kc_seq = 0;
++			uint8_t kc[32];
++			/* key_seq (CKSN) : 9e octet quand key_len=9, sinon inconnu */
++			uint8_t key_seq = (klen == 9 && length >= 19) ? buf[18] : 0xff;
++			FILE *kf;
++			memset(kc, 0, sizeof(kc));
++			kc_seq++;
++			memcpy(kc, &kc_seq, 4);
++			kc[4] = algo;
++			kc[5] = 8;                 /* on stocke toujours 8 octets de Kc */
++			memcpy(kc + 6, &buf[10], 8);
++			kc[14] = key_seq;
++			kf = fopen("/dev/shm/calypso_kc", "wb");
++			if (kf) { fwrite(kc, 1, sizeof(kc), kf); fclose(kf); }
++			fprintf(stderr, "[osmocon] Kc ecrit (seq=%u algo=%u cksn=0x%02x)\n",
++				kc_seq, algo, key_seq);
++			if (klen != 8)
++				buf[9] = 8;        /* force key_len=8 (inert: corruption en aval) */
++		} else {
++			/* algo=0 : pas de chiffrement -> efface le Kc */
++			uint8_t zero[32];
++			FILE *kf;
++			memset(zero, 0, sizeof(zero));
++			kf = fopen("/dev/shm/calypso_kc", "wb");
++			if (kf) { fwrite(zero, 1, sizeof(zero), kf); fclose(kf); }
++		}
++	} else if (length >= 1 && (buf[0] == 0x05 /* DM_EST_REQ */ ||
++				  buf[0] == 0x12 /* DM_REL_REQ */)) {
++		/* nouveau canal dedie ou release -> repart en clair */
++		uint8_t zero[32];
++		FILE *kf;
++		memset(zero, 0, sizeof(zero));
++		kf = fopen("/dev/shm/calypso_kc", "wb");
++		if (kf) { fwrite(zero, 1, sizeof(zero), kf); fclose(kf); }
++	}
++
+ 	hdlc_send_to_phone(con->server->dlci, buf, length);
+ 
+ 	return 0;
+diff --git a/src/target/firmware/Makefile b/src/target/firmware/Makefile
+index 64ed667f..0d8e610f 100644
+--- a/src/target/firmware/Makefile
++++ b/src/target/firmware/Makefile
+@@ -127,6 +127,9 @@ APPLICATIONS?=hello_world compal_dsp_dump layer1 loader rssi menu
+ # Applications specific env requirements
+ APP_loader_ENVIRONMENTS=compalram highram
+ APP_rssi_ENVIRONMENTS=* -compalram
++# layer1 : avec le PDCH (l1gprs_fw.c, prim_pdtch.c) l image ne tient plus dans
++# les 64 Ko que le chargeur Compal accepte (LRAM) : highram via loader.compalram
++APP_layer1_ENVIRONMENTS=* -compalram
+ APP_menu_ENVIRONMENTS=* -highram
+ 
+ # Various objects that are currently linked into all applications
+diff --git a/src/target/firmware/Makefile.inc b/src/target/firmware/Makefile.inc
+index 86e8f3ce..17549064 100644
+--- a/src/target/firmware/Makefile.inc
++++ b/src/target/firmware/Makefile.inc
+@@ -99,7 +99,7 @@ $(1)_$(2)_$(3)_OBJS+=board/$(2)/$(1).$(3).manifest.o
+ # define compilation rule, also generates map file
+ board/$(2)/$(1).$(3).elf board/$(2)/$(1).$(3).map: $$($(1)_$(2)_$(3)_OBJS) $$($(1)_$(2)_$(3)_LIBS) $$(ENV_$(3)_LDS)
+ 	$$(Q_LD)$(CROSS_COMPILE)$(LD) $(LDFLAGS) -T $$(ENV_$(3)_LDS) -Bstatic \
+-		-Wl,-Map board/$(2)/$(1).$(3).map -o board/$(2)/$(1).$(3).elf \
++		-Wl,-Map,board/$(2)/$(1).$(3).map -o board/$(2)/$(1).$(3).elf \
+ 		-Wl,--start-group $$($(1)_$(2)_$(3)_OBJS) $$($(1)_$(2)_$(3)_LIBS) -Wl,--end-group
+ 
+ # define size rule
+diff --git a/src/target/firmware/include/layer1/prim.h b/src/target/firmware/include/layer1/prim.h
+index 4e34bb23..ea2715ba 100644
+--- a/src/target/firmware/include/layer1/prim.h
++++ b/src/target/firmware/include/layer1/prim.h
+@@ -25,6 +25,7 @@ void l1a_rach_req(uint16_t offset, uint8_t combined, uint8_t ra, uint8_t uic);
+ /* Primitives raw scheduling sets */
+ extern const struct tdma_sched_item nb_sched_set[];
+ extern const struct tdma_sched_item nb_sched_set_ul[];
++extern const struct tdma_sched_item pdtch_sched_set_ul[];
+ 
+ extern const struct tdma_sched_item tch_sched_set[];
+ extern const struct tdma_sched_item tch_a_sched_set[];
+diff --git a/src/target/firmware/layer1/Makefile b/src/target/firmware/layer1/Makefile
+index 0a24e054..b1765b44 100644
+--- a/src/target/firmware/layer1/Makefile
++++ b/src/target/firmware/layer1/Makefile
+@@ -5,5 +5,5 @@ LIB_layer1_SRCS=avg.c agc.c afc.c toa.c sync.c tdma_sched.c tpu_window.c init.c
+ 		l23_api.c mframe_sched.c sched_gsmtime.c async.c rfch.c
+ 
+ LIB_layer1_SRCS += prim_pm.c prim_rach.c prim_tx_nb.c prim_rx_nb.c prim_fbsb.c \
+-		   prim_freq.c prim_utils.c prim_tch.c
++		   prim_freq.c prim_utils.c prim_tch.c l1gprs_fw.c prim_pdtch.c
+ 
+diff --git a/src/target/firmware/layer1/l23_api.c b/src/target/firmware/layer1/l23_api.c
+index f4309e2a..2519a59c 100644
+--- a/src/target/firmware/layer1/l23_api.c
++++ b/src/target/firmware/layer1/l23_api.c
+@@ -44,6 +44,7 @@
+ #include <calypso/dsp.h>
+ 
+ #include <l1ctl_proto.h>
++#include <layer1/l1gprs_fw.h>
+ 
+ /* the size we will allocate struct msgb* for HDLC */
+ #define L3_MSG_HEAD 4
+@@ -300,6 +301,26 @@ static void l1ctl_rx_dm_est_req(struct msgb *msg)
+ 
+ 	/* figure out which MF tasks to enable */
+ 	l1a_mftask_set(chan_nr2mf_task_mask(ul->chan_nr, NEIGH_MODE_PM));
++
++	/* [2026-10-15] PDCH : annoncer l intervalle TOUT DE SUITE. Sur le banc
++	 * (QEMU + c54x_exe), le BSP ne joue l intervalle du PDCH qu une fois que le
++	 * tap QEMU a vu un L1CTL_GPRS_DL_BLOCK_IND de ce TN. Le premier n arrivait
++	 * qu apres le premier bloc PDTCH decode - lui-meme joue depuis TS0, donc
++	 * perdu : les premiers blocs apres l assignation (commandes, polls)
++	 * manquaient, T3190/T3168 et TBF abandonne. Une indication vide (meme
++	 * forme qu un bloc en erreur, cf. l1gprs de trxcon) arme le BSP des
++	 * l etablissement du PDCH. */
++	if (l1s.dedicated.type == GSM_DCHAN_PDCH) {
++		struct l1ctl_gprs_dl_block_ind *ind;
++		struct msgb *m = l1ctl_msgb_alloc(L1CTL_GPRS_DL_BLOCK_IND);
++		ind = (struct l1ctl_gprs_dl_block_ind *) msgb_put(m, sizeof(*ind));
++		memset(ind, 0, sizeof(*ind));
++		ind->hdr.fn = htonl(l1s.current_time.fn);
++		ind->hdr.tn = ul->chan_nr & 0x7;
++		ind->usf = 0xff;
++		l1_queue_for_l2(m);
++		printf("l1gprs: PDCH TN=%u etabli, annonce\n", ul->chan_nr & 0x7);
++	}
+ }
+ 
+ /* receive a L1CTL_DM_FREQ_REQ from L23 */
+@@ -351,6 +372,7 @@ static void l1ctl_rx_crypto_req(struct msgb *msg)
+ /* receive a L1CTL_DM_REL_REQ from L23 */
+ static void l1ctl_rx_dm_rel_req(struct msgb *msg)
+ {
++	l1gprs_fw_reset();	/* PDCH: drop TBFs and queued uplink blocks */
+ 	printd("L1CTL_DM_REL_REQ\n");
+ 	l1a_mftask_set(0);
+ 	l1s.dedicated.type = GSM_DCHAN_NONE;
+@@ -719,6 +741,19 @@ void l1a_l23_handler(void)
+ 	case L1CTL_SIM_REQ:
+ 		l1ctl_sim_req(msg);
+ 		break;
++	case L1CTL_GPRS_UL_TBF_CFG_REQ:
++		l1gprs_fw_ul_tbf_cfg(msg);
++		break;
++	case L1CTL_GPRS_DL_TBF_CFG_REQ:
++		l1gprs_fw_dl_tbf_cfg(msg);
++		break;
++	case L1CTL_GPRS_UL_BLOCK_REQ:
++		l1gprs_fw_ul_block_req(msg);
++		/* queued for prim_pdtch.c (or freed there on error) */
++		goto exit_nofree;
++	default:
++		printf("l1a_l23_cb: unknown L1CTL msg_type 0x%02x\n", l1h->msg_type);
++		break;
+ 	}
+ 
+ exit_msgbfree:
+diff --git a/src/target/firmware/layer1/mframe_sched.c b/src/target/firmware/layer1/mframe_sched.c
+index 478fd20a..8ad23838 100644
+--- a/src/target/firmware/layer1/mframe_sched.c
++++ b/src/target/firmware/layer1/mframe_sched.c
+@@ -46,6 +46,7 @@ struct mframe_sched_item {
+ #define NB_QUAD_FH_DL	NB_QUAD_DL
+ #define NB_QUAD_UL	nb_sched_set_ul
+ #define NB_QUAD_FH_UL	NB_QUAD_UL
++#define PDTCH_QUAD_UL	pdtch_sched_set_ul
+ #define NEIGH_PM	neigh_pm_sched_set
+ 
+ /* BCCH Normal */
+@@ -312,7 +313,11 @@ static const struct mframe_sched_item mf_gprs_pdtch[] = {
+ 	{ .sched_set = NB_QUAD_DL, .modulo = 13, .frame_nr = 0 },
+ 	{ .sched_set = NB_QUAD_DL, .modulo = 13, .frame_nr = 4 },
+ 	{ .sched_set = NB_QUAD_DL, .modulo = 13, .frame_nr = 8 },
+-	/* NOTE: receive only task */
++	/* Uplink block periods, same frame numbers (3-TS offset in the TPU):
++	 * prim_pdtch.c only transmits when L23 queued a block for that Fn. */
++	{ .sched_set = PDTCH_QUAD_UL, .modulo = 13, .frame_nr = 0 },
++	{ .sched_set = PDTCH_QUAD_UL, .modulo = 13, .frame_nr = 4 },
++	{ .sched_set = PDTCH_QUAD_UL, .modulo = 13, .frame_nr = 8 },
+ 	{ .sched_set = NULL }
+ };
+ 
+diff --git a/src/target/firmware/layer1/prim_rx_nb.c b/src/target/firmware/layer1/prim_rx_nb.c
+index d6dd82a5..6cee98ce 100644
+--- a/src/target/firmware/layer1/prim_rx_nb.c
++++ b/src/target/firmware/layer1/prim_rx_nb.c
+@@ -48,6 +48,7 @@
+ #include <layer1/agc.h>
+ 
+ #include <l1ctl_proto.h>
++#include <layer1/l1gprs_fw.h>
+ 
+ struct l1s_rxnb_state {
+ 	struct l1s_meas_hdr meas[4];
+@@ -153,7 +154,16 @@ static int l1s_nb_resp(__unused uint8_t p1, uint8_t burst_id, uint16_t p3)
+ 		/* copy actual data, skipping the information block [0,1,2] */
+ 		dsp_memcpy_from_api(rxnb.di->data, &dsp_api.ndb->a_cd[3], 23, 0);
+ 
+-		l1_queue_for_l2(rxnb.msg);
++		if (mf_task_id == MF_TASK_GPRS_PDTCH) {
++			/* PDCH: a CS-1 block (same coding as xCCH) goes to the
++			 * GPRS state machine, not up as L1CTL_DATA_IND. */
++			l1gprs_fw_dl_block(rx_time.fn, tn, rxnb.di->data,
++					   rxnb.dl->fire_crc < 2,
++					   rxnb.dl->rx_level, num_biterr, rxnb.dl->snr);
++			msgb_free(rxnb.msg);
++		} else {
++			l1_queue_for_l2(rxnb.msg);
++		}
+ 		rxnb.msg = NULL; rxnb.dl = NULL; rxnb.di = NULL;
+ 
+ 		/* clear downlink task */
+diff --git a/src/target/trx_toolkit/clck_gen.py b/src/target/trx_toolkit/clck_gen.py
+index f769c3e9..8c253ea2 100755
+--- a/src/target/trx_toolkit/clck_gen.py
++++ b/src/target/trx_toolkit/clck_gen.py
+@@ -104,8 +104,16 @@ class CLCKGen:
+ 			t = time.monotonic_ns()
+ 			dt = (t_next - t)
+ 			if dt < 0:
+-				log.warning("CLCKGen: time overrun by %dus; resetting the clock" % (dt * ns // us))
+-				t_next = time.monotonic_ns()
++				# [osmo-operator 2026-09-08] Only rebase the clock when we are
++				# late by more than one full TDMA frame. A sub-frame overrun
++				# (0.3..2 ms on a loaded host) used to reset t_next as well,
++				# shifting the timebase by that much every time: osmo-bts-trx
++				# then logged "N FN slower/faster than TRX, compensating" all
++				# day long and the speech path lost frames (audible dropouts
++				# at TCH start). Below one frame we simply catch up.
++				if dt < -t_tick:
++					log.warning("CLCKGen: time overrun by %dus; resetting the clock" % (dt * ns // us))
++					t_next = time.monotonic_ns()
+ 				dt = 0
+ 
+ 			if self._breaker.wait(dt * ns):

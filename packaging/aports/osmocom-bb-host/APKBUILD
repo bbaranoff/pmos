@@ -1,0 +1,74 @@
+# Le noeud GSM du Pi (c54x-noeud-pi) : les programmes hote d'OsmocomBB tels que
+# le banc les fait tourner (le « mobile » de l'abonne emule, ccch_scan, trxcon,
+# osmocon...), au commit et avec le patch du banc Debian
+# (osmo-ppa/osmocom-bb : SOURCES, local.patch = banc-local.patch).
+# Contrairement au .deb, les bibliotheques Osmocom sont celles des paquets
+# (libosmocore, libosmo-gprs, osmo-gapk), liees dynamiquement.
+pkgname=osmocom-bb-host
+pkgver=0.2.0
+_commit=eac4eed1eff1003517fbc3e48c360a525707c4ab
+pkgrel=0
+pkgdesc="OsmocomBB : programmes hote du banc (mobile, ccch_scan, trxcon, osmocon)"
+url="https://osmocom.org/projects/baseband"
+arch="all"
+license="GPL-2.0-or-later"
+options="!check"
+depends="python3"
+makedepends="autoconf automake libtool linux-headers talloc-dev libosmocore-dev
+	libosmo-gprs-dev osmo-gapk-dev gsm-dev"
+# le miroir GitHub d'Osmocom (gitea.osmocom.org : page anti-robots)
+source="osmocom-bb-$_commit.tar.gz::https://github.com/osmocom/osmocom-bb/archive/$_commit.tar.gz
+	banc-local.patch
+	musl-fcntl.patch
+	musl-error-h.patch
+	"
+builddir="$srcdir/osmocom-bb-$_commit"
+_dirs="layer23 osmocon trxcon gprsdecode virt_phy"
+
+build() {
+	local d
+	# musl : les en-tetes que la glibc tire d'elle-meme (time_t, timespec,
+	# open/O_*, u_int...) ; OsmocomBB ne les inclut pas partout
+	export CFLAGS="$CFLAGS -D_GNU_SOURCE -include time.h -include fcntl.h -include sys/types.h"
+	for d in $_dirs; do
+		cd "$builddir"/src/host/$d
+		autoreconf -fi
+		case $d in
+		layer23) set -- --with-gapk-io=yes --without-lua53 ;;
+		*) set -- ;;
+		esac
+		./configure \
+			--build=$CBUILD \
+			--host=$CHOST \
+			--prefix=/usr "$@"
+		make
+	done
+}
+
+package() {
+	local b h="$builddir"/src/host
+	for b in layer23/src/mobile/mobile layer23/src/modem/modem \
+		layer23/src/misc/ccch_scan layer23/src/misc/bcch_scan \
+		layer23/src/misc/cell_log layer23/src/misc/cbch_sniff \
+		layer23/src/misc/echo_test osmocon/osmocon osmocon/osmoload \
+		trxcon/src/trxcon gprsdecode/gprsdecode virt_phy/src/virtphy; do
+		if [ -x "$h/$b" ]; then
+			install -Dm755 "$h/$b" "$pkgdir"/usr/bin/${b##*/}
+		else
+			echo "absent : $b"
+		fi
+	done
+	[ -x "$pkgdir"/usr/bin/mobile ] && [ -x "$pkgdir"/usr/bin/ccch_scan ] \
+		&& [ -x "$pkgdir"/usr/bin/trxcon ]
+	mkdir -p "$pkgdir"/usr/share/osmocom-bb
+	cp -r "$builddir"/src/target/trx_toolkit "$pkgdir"/usr/share/osmocom-bb/
+	install -Dm644 "$srcdir"/banc-local.patch \
+		"$pkgdir"/usr/share/doc/$pkgname/osmocom-bb-local.patch
+}
+
+sha512sums="
+9fc62c592f63758ee5dbfa08475e9864d5c93d2fad2b4cb2f4910a9db76bf1d0d93f1603bbda19714c158eabbe16eb171c5a27c66cd3ab5c9ef68ce007528748  osmocom-bb-eac4eed1eff1003517fbc3e48c360a525707c4ab.tar.gz
+10ba091a415dd9fe006a75c4388fe7bbff7a38c84d370bf030295241dc8cf1f5f6504f7c275bd44f36af4bc80340f8b6ba8adea133ec9723ebacfa5cedaaaef6  banc-local.patch
+fd19fd410660d2a7c338c5d9937fb051ef19fbd4813defd31338217d72e918b7238ed0d34f734c25c98070a1c00b9597cfab89f1b273c594355be0cab9a6f863  musl-fcntl.patch
+4874c4b456e6c5af2c675a2dac238f8131a1e1d4a4f6b4103667340a453f75a5c29206c840162a9c0056b8128be872c63cb1bd42213d32ebb81f9054eacd0d8f  musl-error-h.patch
+"

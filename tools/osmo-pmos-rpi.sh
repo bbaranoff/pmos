@@ -19,12 +19,18 @@
 #   packages osmo-e3372h (usb_modeswitch rule, modules, ModemManager),
 #            c54x-site (c54x.org launcher, Phosh favourites), c54x-tel (the
 #            phone and SMS of c54x.org, apps/c54x-tel) - packaging/aports.
+#   node     (v2) c54x-noeud-pi: the Pi carries its own GSM node, the bench
+#            of the Debian package operator-dsp ported to apk (Osmocom from
+#            its releases, OsmocomBB, qosmo, c54x-exe, the osmo-banc-* trees,
+#            osmo-all, osmo-web on 127.0.0.1:8080 for c54x-tel). The kernel
+#            gets SCTP (configs/pmos/rpi4-kernel-gsm.config) for M3UA.
 #   image    dist/rpi4-phosh.img.xz (+ .sha256), to write with dd or bmaptool.
 #
 #   osmo-pmos-rpi                 everything (kernel only rebuilt if needed)
 #   osmo-pmos-rpi --init          pmbootstrap, pmaports, kernel config, aports: no build
 #   osmo-pmos-rpi --rebuild       recompile the kernel even if the apk is there
 #   osmo-pmos-rpi --no-install    the packages only, no image
+#   osmo-pmos-rpi --sans-noeud    without the GSM node (the v1 image: c54x.org only)
 #   JOBS=4 osmo-pmos-rpi          fewer cores
 # Environment: OSMO_PMOS_BRANCH (v26.06), OSMO_PMB_WORK (~/.local/var/pmbootstrap-rpi4),
 # OSMO_RPI_OUT (<repo>/dist), OSMO_RPI_EXTRA (more packages, comma-separated),
@@ -61,18 +67,27 @@ DEVICE=osmo-rpi4
 # THE PACKAGES OF THE IMAGE, on top of Phosh and its extras. One list, easy to
 # extend (OSMO_RPI_EXTRA=foo,bar). Ours come from packaging/aports (OURS).
 OURS="osmo-e3372h c54x-site c54x-tel device-osmo-rpi4 network-monitor"
+# THE PI'S OWN GSM NODE (v2, c54x-noeud-pi): the bench of operator-dsp ported
+# to apk (packaging/aports), in build order. Built only when their apk is
+# missing or older (no --force: qosmo alone is long). --sans-noeud: without.
+BANC="libosmocore libosmo-netif libsmpp34 libosmo-sigtran libosmo-abis osmo-hlr osmo-mgw
+ osmo-msc osmo-bsc osmo-bts osmo-sip-connector libosmo-gprs osmo-gapk osmocom-bb-host
+ c54x-exe qosmo osmo-banc-pbx osmo-banc-operator osmo-banc-interface osmo-gtk osmo-all c54x-noeud-pi"
 RPI_EXTRA="device-osmo-rpi4-nonfree-firmware,osmo-e3372h,c54x-site,c54x-tel,network-monitor,pulseaudio-utils,modemmanager,usb-modeswitch,ppp,networkmanager-wwan,networkmanager-ppp,alsa-utils,socat,picocom,minicom,openssh-server"
-[ -n "${OSMO_RPI_EXTRA:-}" ] && RPI_EXTRA="$RPI_EXTRA,$OSMO_RPI_EXTRA"
-INSTALL=1; REBUILD=0; INIT_ONLY=0
+INSTALL=1; REBUILD=0; INIT_ONLY=0; NOEUD=1
 for a in "$@"; do
     case "$a" in
+        --sans-noeud) NOEUD=0 ;;
         --no-install) INSTALL=0 ;;
         --rebuild)    REBUILD=1 ;;
         --init)       INIT_ONLY=1 ;;
-        -h|--help)    sed -n '2,40p' "$0"; exit 0 ;;
-        *) echo "argument inconnu : $a (--init|--rebuild|--no-install)" >&2; exit 2 ;;
+        -h|--help)    sed -n '2,46p' "$0"; exit 0 ;;
+        *) echo "argument inconnu : $a (--init|--rebuild|--no-install|--sans-noeud)" >&2; exit 2 ;;
     esac
 done
+[ "$NOEUD" = 1 ] || BANC=""
+[ -n "$BANC" ] && RPI_EXTRA="$RPI_EXTRA,c54x-noeud-pi"
+[ -n "${OSMO_RPI_EXTRA:-}" ] && RPI_EXTRA="$RPI_EXTRA,$OSMO_RPI_EXTRA"
 
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; CYAN='\033[0;36m'; NC='\033[0m'
 say()  { echo -e "${CYAN}→${NC} $*"; }
@@ -164,13 +179,14 @@ ok "config du release : $(basename "$_apk") (noyau $_rver ; pmaports : $_pver)"
 git -C "$PMAPORTS" checkout -q -- device/main/linux-postmarketos-stable
 python3 "$REPO/tools/osmo-pmos-kconfig.py" "$RCFG" "$KDIR/config-stable.x86_64" "$KCFG" \
     "$REPO/configs/pmos/rpi4-kernel-e3372h.config" "$REPO/configs/pmos/rpi4-kernel-tft35.config" \
+    "$REPO/configs/pmos/rpi4-kernel-gsm.config" \
     2> "$OUT/rpi4-kernel-options.txt" \
     || die "fusion de la config impossible"
 sed 's/^/    /' "$OUT/rpi4-kernel-options.txt"
 somme="$(sha512sum "$KCFG" | cut -d' ' -f1)"
 sed -i "s/^[0-9a-f]\{128\}  config-stable.aarch64\$/$somme  config-stable.aarch64/" "$KDIR/APKBUILD"
 grep -q "^$somme  config-stable.aarch64\$" "$KDIR/APKBUILD" || die "sha512 de config-stable.aarch64 non mis a jour"
-ok "config-stable.aarch64 : options du release + E3372h + TFT (rapport : $OUT/rpi4-kernel-options.txt)"
+ok "config-stable.aarch64 : options du release + E3372h + TFT + SCTP (rapport : $OUT/rpi4-kernel-options.txt)"
 # OUR kernel gets its own release number (r100 + the repository's), so that apk
 # tells it from the repository's build of the same version: a Pi installed
 # with an older image upgrades to it (tools/rpi-install.sh), and the mirror's
@@ -191,7 +207,7 @@ if [ ! -f "$NETMON/apk/APKBUILD" ]; then
     if [ -d "$NETMON/.git" ]; then git -C "$NETMON" pull -q --ff-only || warn "network_monitoring : pull impossible"
     else git clone -q --depth 1 https://github.com/bbaranoff/network_monitoring "$NETMON" || die "clone de network_monitoring"; fi
 fi
-for p in $OURS; do
+for p in $OURS $BANC; do
     if [ "$p" = network-monitor ]; then
         dst="$PMAPORTS/osmo/$p"; rm -rf "$dst"; mkdir -p "$dst"
         cp "$NETMON/apk/APKBUILD" "$NETMON/network-monitor.py" "$NETMON/org.osmocom.NetworkMonitor.desktop" \
@@ -208,8 +224,8 @@ for p in $OURS; do
     rm -rf "$dst"; mkdir -p "$dst"; cp -a "$src/." "$dst/"
     [ -d "$REPO/apps/$p" ] && cp -a "$REPO/apps/$p/." "$dst/"
 done
-ok "paquets du depot dans pmaports : $OURS"
-for p in $OURS; do pmb -q checksum "$p" >/dev/null 2>&1 || pmb checksum "$p" || die "checksum $p"; done
+ok "paquets du depot dans pmaports : $OURS${BANC:+ + le noeud GSM (c54x-noeud-pi)}"
+for p in $OURS $BANC; do pmb -q checksum "$p" >/dev/null 2>&1 || pmb checksum "$p" || die "checksum $p"; done
 ok "sommes sha512 des paquets"
 [ "$INIT_ONLY" = 1 ] && { ok "pret (--init)"; exit 0; }
 
@@ -220,7 +236,7 @@ ok "sommes sha512 des paquets"
 STAMP="$WORK/osmo-rpi4-kernel.config.sha512"
 _kapk() { ls -t "$WORK/packages/$PMOS_BRANCH/aarch64"/linux-postmarketos-stable-[0-9]*.apk 2>/dev/null | head -1; }
 _kok() { local l; l="$(tar tzf "$1" 2>/dev/null)"; grep -q 'ppp_async\.ko' <<<"$l" && grep -q 'huawei_cdc_ncm\.ko' <<<"$l" \
-    && grep -q 'ili9486\.ko' <<<"$l" && grep -q 'ads7846\.ko' <<<"$l"; }
+    && grep -q 'ili9486\.ko' <<<"$l" && grep -q 'ads7846\.ko' <<<"$l" && grep -q 'sctp\.ko' <<<"$l"; }
 apk="$(_kapk)"
 if [ "$REBUILD" = 0 ] && [ -n "$apk" ] && [ "$(cat "$STAMP" 2>/dev/null)" = "$somme" ] && _kok "$apk"; then
     ok "noyau deja construit sur cette config : $apk"
@@ -231,20 +247,29 @@ else
     apk="$(_kapk)"; [ -n "$apk" ] || die "aucun apk du noyau"
     echo "$somme" > "$STAMP"
 fi
-_kok "$apk" && ok "noyau : $(basename "$apk") a ppp_async, huawei_cdc_ncm, ili9486 et ads7846" \
-    || die "$apk n a pas les modules PPP / E3372h / TFT : la config n a pas ete prise"
+_kok "$apk" && ok "noyau : $(basename "$apk") a ppp_async, huawei_cdc_ncm, ili9486, ads7846 et sctp" \
+    || die "$apk n a pas les modules PPP / E3372h / TFT / SCTP : la config n a pas ete prise"
 
 say "build des paquets : $OURS"
 for p in $OURS; do
     pmb -y build --arch aarch64 --force "$p" || die "build de $p echoue - $WORK/log.txt"
 done
 ok "paquets construits"
+# the node: only what is missing or older (pmbootstrap compares with the APKBUILD)
+if [ -n "$BANC" ]; then
+    say "le noeud GSM du Pi (c54x-noeud-pi) : $(echo $BANC | wc -w) paquets, construits s ils manquent (qosmo : long)"
+    for p in $BANC; do
+        pmb -y build --arch aarch64 "$p" || die "build de $p echoue - $WORK/log.txt"
+    done
+    ok "noeud GSM : paquets a jour"
+fi
 # THE PACKAGES FOR A PI ALREADY RUNNING an older image: rpi4-apks.tar (the last
 # build of each of our packages + the public key they are signed with), which
 # tools/rpi-install.sh downloads from the release and installs.
 _pk="$WORK/packages/$PMOS_BRANCH/aarch64"
 _tmp="$(mktemp -d)"
-for p in linux-postmarketos-stable device-osmo-rpi4 device-osmo-rpi4-nonfree-firmware $OURS; do
+for p in linux-postmarketos-stable device-osmo-rpi4 device-osmo-rpi4-nonfree-firmware $OURS \
+         $BANC ${BANC:+osmo-stp osmo-hlr-libs osmo-mgw-libs}; do
     f="$(ls -t "$_pk/$p"-[0-9]*.apk 2>/dev/null | head -1)"
     [ -n "$f" ] && cp -f "$f" "$_tmp/"
 done

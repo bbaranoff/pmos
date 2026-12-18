@@ -1,0 +1,13 @@
+diff --git a/src/host/trxcon/src/sched_trx.c b/src/host/trxcon/src/sched_trx.c
+index f9bd0da4..56c5df40 100644
+--- a/src/host/trxcon/src/sched_trx.c
++++ b/src/host/trxcon/src/sched_trx.c
+@@ -19,7 +19,7 @@
+  *
+  */
+ 
+-#include <error.h>
++/* musl : pas de error.h (glibc), rien n'en est utilise */
+ #include <errno.h>
+ #include <string.h>
+ #include <talloc.h>

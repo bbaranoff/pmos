@@ -1,0 +1,12 @@
+diff --git a/src/host/layer23/src/common/gps.c b/src/host/layer23/src/common/gps.c
+index 3c69352c..dee77baf 100644
+--- a/src/host/layer23/src/common/gps.c
++++ b/src/host/layer23/src/common/gps.c
+@@ -17,6 +17,7 @@
+ 
+ #include <stdio.h>
+ #include <sys/file.h>
++#include <fcntl.h>	/* musl : open(), O_RDONLY */
+ #include <termios.h>
+ #include <unistd.h>
+ #include <stdlib.h>

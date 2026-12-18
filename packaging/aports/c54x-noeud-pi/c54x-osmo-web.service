@@ -1,0 +1,13 @@
+[Unit]
+Description=c54x : osmo-web du noeud du Pi (127.0.0.1:8080, pour c54x-tel)
+After=network.target
+
+[Service]
+# 127.0.0.1 seulement : le telephone du Pi (c54x-tel, noeud 127.0.0.1) et rien d'autre
+ExecStart=/usr/bin/osmo-web --port 8080 --bind 127.0.0.1
+KillMode=process
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

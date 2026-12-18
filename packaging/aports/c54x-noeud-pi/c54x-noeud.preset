@@ -1,0 +1,5 @@
+# le noeud GSM du Pi (c54x-noeud-pi) : postmarketOS applique les presets a
+# chaque nouvelle unite (desactivee sans eux). Les services Osmocom
+# (osmo-stp, osmo-msc...) restent desactives : c54x-noeud les demarre.
+enable c54x-osmo-web.service
+enable c54x-noeud.service
