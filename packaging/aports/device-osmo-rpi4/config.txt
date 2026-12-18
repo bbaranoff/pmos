@@ -1,0 +1,19 @@
+# config.txt - firmware du Raspberry Pi 4 (device-osmo-rpi4).
+# Le firmware charge directement le noyau postmarketOS (/boot/Image, deballe
+# de l image EFI zboot /boot/vmlinuz par /usr/libexec/osmo-rpi4-boot),
+# l initramfs de mkinitfs et le dtb mainline de la carte (Pi 4, Pi 400, CM4,
+# copies a la racine de /boot par
+# le trigger du paquet). Pas de U-Boot, pas d'overlay (dtb mainline).
+[pi4]
+arm_64bit=1
+kernel=Image
+initramfs initramfs followkernel
+# KMS complet du noyau (vc4), pas celui du firmware
+disable_fw_kms_setup=1
+disable_overscan=1
+# console serie sur les GPIO 14/15 (mini-UART = ttyS1 en mainline)
+enable_uart=1
+dtparam=audio=on
+[all]
+# reglages locaux : /boot/usercfg.txt (non ecrase par les mises a jour)
+include usercfg.txt

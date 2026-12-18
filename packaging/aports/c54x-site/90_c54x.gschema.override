@@ -1,0 +1,4 @@
+# c54x-site : le telephone et le site c54x.org en tete de la barre de Phosh
+# (apres 01_postmarketos-ui-phosh, donc prioritaire).
+[sm.puri.phosh]
+favorites=['org.c54x.Tel.desktop', 'org.c54x.Site.desktop', 'org.gnome.Calls.desktop', 'sm.puri.Chatty.desktop', 'org.gnome.Contacts.desktop', 'org.mozilla.firefox-esr.desktop']

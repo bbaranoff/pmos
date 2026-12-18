@@ -1,0 +1,38 @@
+# Le telephone de c54x.org (depot github.com/bbaranoff/pmos, apps/c54x-tel) :
+# le mobile GSM emule de l'abonne, pilote par l'API de la console (osmo-web),
+# comme le premier ecran (Telephone / SMS) de l'appli Android 0.21+.
+# Les sources (c54x-tel.py, .desktop, .svg) sont copiees ici depuis
+# apps/c54x-tel par tools/osmo-pmos-rpi.sh.
+pkgname=c54x-tel
+pkgver=0.1.0
+pkgrel=0
+pkgdesc="c54x.org : telephone et SMS (GTK4/libadwaita)"
+url="https://c54x.org"
+arch="noarch"
+license="MIT"
+options="!check"
+depends="
+	python3
+	py3-gobject3
+	gtk4.0
+	libadwaita
+	pulseaudio-utils
+	xdg-utils
+	"
+source="
+	c54x-tel.py
+	org.c54x.Tel.desktop
+	org.c54x.Tel.svg
+	"
+
+package() {
+	install -Dm755 "$srcdir"/c54x-tel.py "$pkgdir"/usr/bin/c54x-tel
+	install -Dm644 "$srcdir"/org.c54x.Tel.desktop \
+		"$pkgdir"/usr/share/applications/org.c54x.Tel.desktop
+	install -Dm644 "$srcdir"/org.c54x.Tel.svg \
+		"$pkgdir"/usr/share/icons/hicolor/scalable/apps/org.c54x.Tel.svg
+}
+
+# filled by tools/osmo-pmos-rpi.sh (pmbootstrap checksum) in its pmaports copy
+sha512sums="
+"

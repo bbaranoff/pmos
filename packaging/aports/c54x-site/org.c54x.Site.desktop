@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=c54x.org
+GenericName=Le site du banc
+Comment=c54x.org : le banc GSM/4G, la console web, le telephone
+Exec=xdg-open https://c54x.org/
+Icon=org.c54x.Site
+Terminal=false
+Categories=Network;WebBrowser;
+Keywords=c54x;osmocom;gsm;banc;
+X-Purism-FormFactor=Workstation;Mobile;

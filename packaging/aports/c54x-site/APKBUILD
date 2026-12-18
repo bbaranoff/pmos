@@ -1,0 +1,29 @@
+# Le site c54x.org dans le telephone (depot github.com/bbaranoff/pmos) :
+# un lanceur (navigateur par defaut) et les favoris de Phosh.
+pkgname=c54x-site
+pkgver=1
+pkgrel=0
+pkgdesc="c54x.org : lanceur et favoris Phosh"
+url="https://c54x.org"
+arch="noarch"
+license="MIT"
+options="!check"
+depends="xdg-utils"
+source="
+	org.c54x.Site.desktop
+	org.c54x.Site.svg
+	90_c54x.gschema.override
+	"
+
+package() {
+	install -Dm644 "$srcdir"/org.c54x.Site.desktop \
+		"$pkgdir"/usr/share/applications/org.c54x.Site.desktop
+	install -Dm644 "$srcdir"/org.c54x.Site.svg \
+		"$pkgdir"/usr/share/icons/hicolor/scalable/apps/org.c54x.Site.svg
+	install -Dm644 "$srcdir"/90_c54x.gschema.override \
+		"$pkgdir"/usr/share/glib-2.0/schemas/90_c54x.gschema.override
+}
+
+# filled by tools/osmo-pmos-rpi.sh (pmbootstrap checksum) in its pmaports copy
+sha512sums="
+"

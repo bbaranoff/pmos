@@ -1,0 +1,225 @@
+#!/bin/bash
+# =============================================================================
+# osmo-pmos-rpi.sh - THE BENCH PHONE ON A RASPBERRY PI 4: postmarketOS booted
+# straight from the SD card, Phosh, a Huawei E3372h USB stick as the modem,
+# c54x.org and its telephone (c54x-tel) in the dock.
+#
+# WHAT IS BUILT (pmbootstrap, cross-built on an x86_64 host through qemu-user):
+#   device   osmo-rpi4 (packaging/aports/device-osmo-rpi4): the Pi firmware
+#            (raspberrypi-bootloader) loads /boot/vmlinuz, /boot/initramfs and
+#            the mainline dtb itself - no U-Boot. MBR, FAT32 boot partition.
+#   kernel   OUR kernel: linux-postmarketos-stable of the same pmaports, its
+#            config-stable.aarch64 + what the config of the GitHub release
+#            « pmos-image » of bbaranoff/osmo-operator (the bench phone's kernel,
+#            x86_64) changes in config-stable.x86_64 (PPP...) + the E3372h
+#            options (configs/pmos/rpi4-kernel-e3372h.config), merged by
+#            tools/osmo-pmos-kconfig.py. Same pkgver/pkgrel as the repository:
+#            the local apk is checked for ppp_async.ko / huawei_cdc_ncm.ko.
+#   packages osmo-e3372h (usb_modeswitch rule, modules, ModemManager),
+#            c54x-site (c54x.org launcher, Phosh favourites), c54x-tel (the
+#            phone and SMS of c54x.org, apps/c54x-tel) - packaging/aports.
+#   image    dist/rpi4-phosh.img.xz (+ .sha256), to write with dd or bmaptool.
+#
+#   osmo-pmos-rpi                 everything (kernel only rebuilt if needed)
+#   osmo-pmos-rpi --init          pmbootstrap, pmaports, kernel config, aports: no build
+#   osmo-pmos-rpi --rebuild       recompile the kernel even if the apk is there
+#   osmo-pmos-rpi --no-install    the packages only, no image
+#   JOBS=4 osmo-pmos-rpi          fewer cores
+# Environment: OSMO_PMOS_BRANCH (v26.06), OSMO_PMB_WORK (~/.local/var/pmbootstrap-rpi4),
+# OSMO_RPI_OUT (<repo>/dist), OSMO_RPI_EXTRA (more packages, comma-separated),
+# OSMO_PMOS_PASSWORD (147147, the bench's default PIN: change it with passwd).
+#
+# Root accepted (pmbootstrap --as-root); under a regular account pmbootstrap
+# asks for sudo itself. Does not touch the QEMU bench (its own config
+# ~/.config/pmbootstrap_v3.cfg and work directory are left alone).
+# =============================================================================
+set -u
+
+REPO="${PMOS_ROOT:-"$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"}"
+UI="${OSMO_UI_ROOT:-/opt/user_interface}"
+PM="$UI/pmos"
+KD="$UI/kernel/pmos"
+PMOS_BRANCH="${OSMO_PMOS_BRANCH:-v26.06}"
+PMAPORTS_GIT=https://gitlab.postmarketos.org/postmarketOS/pmaports.git
+PMB_GIT="${OSMO_PMB_GIT:-https://gitlab.postmarketos.org/postmarketOS/pmbootstrap.git}"
+PMB_REF="${OSMO_PMB_REF:-3.12.1}"      # same pin as osmo-pmos-install (3.13 = « Nura », other remote)
+KERNEL_URL="${OSMO_PMOS_KERNEL_URL:-https://github.com/bbaranoff/osmo-operator/releases/download/pmos-image/osmo-build-pmos-kernel_${PMOS_BRANCH}_amd64.deb}"
+CFG="$HOME/.config/pmbootstrap_v3-rpi4.cfg"
+WORK="${OSMO_PMB_WORK:-}"
+[ -z "$WORK" ] && [ -f "$CFG" ] && WORK="$(sed -n 's/^work *= *//p' "$CFG" | head -1)"
+[ -z "$WORK" ] && WORK="$HOME/.local/var/pmbootstrap-rpi4"
+PMAPORTS="$WORK/cache_git/pmaports"
+KDIR="$PMAPORTS/device/main/linux-postmarketos-stable"
+KCFG="$KDIR/config-stable.aarch64"
+OUT="${OSMO_RPI_OUT:-$REPO/dist}"
+# installed from the .deb (/opt/GSM/pmos, root's): the image goes to the account
+{ mkdir -p "$OUT" 2>/dev/null && [ -w "$OUT" ]; } || OUT="$HOME/osmo-pmos-rpi"
+JOBS="${JOBS:-$(nproc)}"
+PASS="${OSMO_PMOS_PASSWORD:-147147}"
+DEVICE=osmo-rpi4
+# THE PACKAGES OF THE IMAGE, on top of Phosh and its extras. One list, easy to
+# extend (OSMO_RPI_EXTRA=foo,bar). Ours come from packaging/aports (OURS).
+OURS="osmo-e3372h c54x-site c54x-tel device-osmo-rpi4"
+RPI_EXTRA="device-osmo-rpi4-nonfree-firmware,osmo-e3372h,c54x-site,c54x-tel,pulseaudio-utils,modemmanager,usb-modeswitch,ppp,networkmanager-wwan,networkmanager-ppp,alsa-utils,socat,picocom,minicom,openssh-server"
+[ -n "${OSMO_RPI_EXTRA:-}" ] && RPI_EXTRA="$RPI_EXTRA,$OSMO_RPI_EXTRA"
+INSTALL=1; REBUILD=0; INIT_ONLY=0
+for a in "$@"; do
+    case "$a" in
+        --no-install) INSTALL=0 ;;
+        --rebuild)    REBUILD=1 ;;
+        --init)       INIT_ONLY=1 ;;
+        -h|--help)    sed -n '2,40p' "$0"; exit 0 ;;
+        *) echo "argument inconnu : $a (--init|--rebuild|--no-install)" >&2; exit 2 ;;
+    esac
+done
+
+RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; CYAN='\033[0;36m'; NC='\033[0m'
+say()  { echo -e "${CYAN}→${NC} $*"; }
+ok()   { echo -e "${GREEN}✓${NC} $*"; }
+warn() { echo -e "${YELLOW}!${NC} $*"; }
+die()  { echo -e "${RED}✗${NC} $*" >&2; exit 1; }
+echo -e "${YELLOW}osmo-pmos-rpi : le telephone du banc sur Raspberry Pi 4 (postmarketOS $PMOS_BRANCH, Phosh, cle E3372h)${NC}"
+
+# ── pmbootstrap: the bench's one, else a clone of the pinned release ────────
+PMB="${PMB:-}"
+for _p in "$PMB" "$PM/pmbootstrap/pmbootstrap.py" "$(command -v pmbootstrap 2>/dev/null)" "$HOME/.cache/osmo-pmos/pmbootstrap/pmbootstrap.py"; do
+    [ -n "$_p" ] && [ -x "$_p" ] && { PMB="$_p"; break; }
+done
+if [ -z "$PMB" ] || [ ! -x "$PMB" ]; then
+    say "pmbootstrap $PMB_REF : clone dans ~/.cache/osmo-pmos/pmbootstrap"
+    mkdir -p "$HOME/.cache/osmo-pmos"
+    git clone -q --depth 1 --branch "$PMB_REF" "$PMB_GIT" "$HOME/.cache/osmo-pmos/pmbootstrap" \
+        || die "clone de pmbootstrap impossible (reseau ?)"
+    PMB="$HOME/.cache/osmo-pmos/pmbootstrap/pmbootstrap.py"
+fi
+# The bench patch (patches/pmbootstrap-osmo-bench-qemu.patch) also matters
+# here: on the bench 127.0.0.1:5038 is Asterisk's AMI, and an unpatched
+# pmbootstrap aborts every build trying to « adb kill-server » it.
+_pd="$(dirname "$PMB")"
+if [ -d "$_pd/.git" ] && ! grep -q 'osmo-operator: on this bench' "$_pd/pmb/chroot/shutdown.py" 2>/dev/null \
+   && git -C "$_pd" apply --check "$REPO/patches/pmbootstrap-osmo-bench-qemu.patch" 2>/dev/null; then
+    git -C "$_pd" apply "$REPO/patches/pmbootstrap-osmo-bench-qemu.patch" && ok "pmbootstrap : patch du banc applique"
+fi
+PMB_OPTS=(); [ "$(id -u)" -eq 0 ] && PMB_OPTS=(--as-root)
+PMB_OPTS+=(-c "$CFG")
+pmb() { "$PMB" "${PMB_OPTS[@]}" "$@"; }
+ok "pmbootstrap : $PMB"
+
+# ── the config of this target ───────────────────────────────────────────────
+_tpl="$REPO/configs/pmos/pmbootstrap_rpi4.cfg"; [ -f "$_tpl" ] || _tpl="$PM/pmbootstrap_rpi4.cfg"
+[ -f "$_tpl" ] || die "gabarit pmbootstrap_rpi4.cfg introuvable"
+mkdir -p "$(dirname "$CFG")" "$WORK" "$OUT"
+sed "s#@WORK@#$WORK#g; s#@APORTS@#$PMAPORTS#g; s#@EXTRA@#$RPI_EXTRA#g" "$_tpl" > "$CFG"
+ok "config : $CFG (device $DEVICE, ui phosh, work $WORK)"
+if [ ! -f "$WORK/version" ]; then
+    _wv="$(grep -m1 -oE '^work_version *= *[0-9]+' "$(dirname "$PMB")/pmb/config/__init__.py" 2>/dev/null | grep -oE '[0-9]+$')"
+    echo "${_wv:-8}" > "$WORK/version"
+fi
+exec 9>"$WORK/.osmo-pmos-rpi.lock"
+flock -n 9 || die "un autre osmo-pmos-rpi tourne deja ($WORK)"
+
+# ── pmaports: the head of the release branch, --depth 1 ─────────────────────
+if [ -d "$PMAPORTS/.git" ] && ! git -C "$PMAPORTS" rev-parse --verify HEAD >/dev/null 2>&1; then
+    warn "pmaports : clone interrompu, on le refait"; rm -rf "$PMAPORTS"
+fi
+if [ ! -d "$PMAPORTS/.git" ]; then
+    say "pmaports : la tete de $PMOS_BRANCH (fetch --depth 1)..."
+    mkdir -p "$PMAPORTS"
+    ( cd "$PMAPORTS" && git init -q && git remote add origin "$PMAPORTS_GIT" \
+      && git fetch -q --depth 1 origin "refs/heads/$PMOS_BRANCH" && git checkout -q -B "$PMOS_BRANCH" FETCH_HEAD \
+      && git update-ref "refs/remotes/origin/$PMOS_BRANCH" FETCH_HEAD \
+      && git fetch -q --depth 1 origin refs/heads/main && git update-ref refs/remotes/origin/main FETCH_HEAD ) \
+      || { rm -rf "$PMAPORTS"; die "pmaports : fetch de $PMOS_BRANCH impossible (reseau ?)"; }
+fi
+ok "pmaports $PMOS_BRANCH au commit $(git -C "$PMAPORTS" rev-parse --short HEAD)"
+
+# ── OUR kernel config: the release's options on config-stable.aarch64 ──────
+# The release config: the apk of the osmo-build-pmos-kernel .deb when it is
+# installed for this branch, else the .deb of the release, downloaded.
+REL="$WORK/osmo-release"; mkdir -p "$REL"
+_apk=""
+if [ -f "$KD/apk.info" ] && [ "$(cut -d' ' -f1 < "$KD/apk.info")" = "$PMOS_BRANCH" ]; then
+    _apk="$(ls "$KD"/linux-postmarketos-stable-*.apk 2>/dev/null | head -1)"
+fi
+if [ -z "$_apk" ]; then
+    _deb="$REL/$(basename "$KERNEL_URL")"
+    if [ ! -s "$_deb" ]; then
+        say "noyau du release : $KERNEL_URL"
+        curl -fL --retry 3 -o "$_deb.part" "$KERNEL_URL" && mv -f "$_deb.part" "$_deb" \
+            || die "telechargement du noyau du release impossible ($KERNEL_URL)"
+    fi
+    rm -rf "$REL/deb"; mkdir -p "$REL/deb"
+    dpkg-deb -x "$_deb" "$REL/deb" 2>/dev/null || ( cd "$REL/deb" && ar p "$_deb" data.tar.xz | tar xJ ) \
+        || die "extraction de $_deb"
+    _apk="$(find "$REL/deb" -name 'linux-postmarketos-stable-*.apk' | head -1)"
+fi
+[ -n "$_apk" ] || die "pas d apk du noyau dans le release"
+tar xzf "$_apk" -C "$REL" boot/config 2>/dev/null; RCFG="$REL/boot/config"
+[ -s "$RCFG" ] || die "pas de /boot/config dans $_apk"
+_rver="$(sed -n 's/^# Linux\/[a-z0-9_]* \([0-9.]*\) Kernel Configuration/\1/p' "$RCFG" | head -1)"
+_pver="$(sed -n 's/^pkgver=//p' "$KDIR/APKBUILD")"
+ok "config du release : $(basename "$_apk") (noyau $_rver ; pmaports : $_pver)"
+[ "$_rver" = "$_pver" ] || warn "le noyau du release ($_rver) n est pas celui de pmaports ($_pver) : ses options sont reportees quand meme"
+git -C "$PMAPORTS" checkout -q -- device/main/linux-postmarketos-stable
+python3 "$REPO/tools/osmo-pmos-kconfig.py" "$RCFG" "$KDIR/config-stable.x86_64" "$KCFG" \
+    "$REPO/configs/pmos/rpi4-kernel-e3372h.config" 2> "$OUT/rpi4-kernel-options.txt" \
+    || die "fusion de la config impossible"
+sed 's/^/    /' "$OUT/rpi4-kernel-options.txt"
+somme="$(sha512sum "$KCFG" | cut -d' ' -f1)"
+sed -i "s/^[0-9a-f]\{128\}  config-stable.aarch64\$/$somme  config-stable.aarch64/" "$KDIR/APKBUILD"
+grep -q "^$somme  config-stable.aarch64\$" "$KDIR/APKBUILD" || die "sha512 de config-stable.aarch64 non mis a jour"
+ok "config-stable.aarch64 : options du release + E3372h (rapport : $OUT/rpi4-kernel-options.txt)"
+
+# ── our packages into pmaports ──────────────────────────────────────────────
+for p in $OURS; do
+    src="$REPO/packaging/aports/$p"; [ -d "$src" ] || die "paquet $p absent ($src)"
+    # a device must sit in a known category of pmaports (main, community,
+    # testing...): « testing », as the Pi devices were
+    case "$p" in device-*) dst="$PMAPORTS/device/testing/$p" ;; *) dst="$PMAPORTS/osmo/$p" ;; esac
+    rm -rf "$dst"; mkdir -p "$dst"; cp -a "$src/." "$dst/"
+    [ -d "$REPO/apps/$p" ] && cp -a "$REPO/apps/$p/." "$dst/"
+done
+ok "paquets du depot dans pmaports : $OURS"
+for p in $OURS; do pmb -q checksum "$p" >/dev/null 2>&1 || pmb checksum "$p" || die "checksum $p"; done
+ok "sommes sha512 des paquets"
+[ "$INIT_ONLY" = 1 ] && { ok "pret (--init)"; exit 0; }
+
+# ── the kernel: built once, checked for our modules ────────────────────────
+# config-stable.aarch64 is rewritten at every run (same content): the apk is
+# matched to it by a stamp (sha512 of the config it was built from), not by
+# file dates.
+STAMP="$WORK/osmo-rpi4-kernel.config.sha512"
+_kapk() { ls -t "$WORK/packages/$PMOS_BRANCH/aarch64"/linux-postmarketos-stable-[0-9]*.apk 2>/dev/null | head -1; }
+_kok() { local l; l="$(tar tzf "$1" 2>/dev/null)"; grep -q 'ppp_async\.ko' <<<"$l" && grep -q 'huawei_cdc_ncm\.ko' <<<"$l"; }
+apk="$(_kapk)"
+if [ "$REBUILD" = 0 ] && [ -n "$apk" ] && [ "$(cat "$STAMP" 2>/dev/null)" = "$somme" ] && _kok "$apk"; then
+    ok "noyau deja construit sur cette config : $apk"
+else
+    say "build du noyau aarch64 (croise, long : 1 a 3 h)..."
+    pmb -y -j "$JOBS" build --arch aarch64 --force linux-postmarketos-stable \
+        || die "build du noyau echoue - $WORK/log.txt"
+    apk="$(_kapk)"; [ -n "$apk" ] || die "aucun apk du noyau"
+    echo "$somme" > "$STAMP"
+fi
+_kok "$apk" && ok "noyau : $(basename "$apk") a ppp_async.ko et huawei_cdc_ncm.ko" \
+    || die "$apk n a pas les modules PPP / E3372h : la config n a pas ete prise"
+
+say "build des paquets : $OURS"
+for p in $OURS; do
+    pmb -y build --arch aarch64 --force "$p" || die "build de $p echoue - $WORK/log.txt"
+done
+ok "paquets construits"
+[ "$INSTALL" = 1 ] || { ok "fini (--no-install)"; exit 0; }
+
+# ── the image ───────────────────────────────────────────────────────────────
+say "installation (rootfs + image SD, mot de passe $PASS)..."
+pmb -y install --password "$PASS" || die "install echoue - $WORK/log.txt"
+IMG="$WORK/chroot_native/home/pmos/rootfs/$DEVICE.img"
+[ -f "$IMG" ] || die "image absente : $IMG"
+say "compression : $OUT/rpi4-phosh.img.xz"
+rm -f "$OUT/rpi4-phosh.img.xz"
+xz -T0 -6 -c "$IMG" > "$OUT/rpi4-phosh.img.xz.part" && mv -f "$OUT/rpi4-phosh.img.xz.part" "$OUT/rpi4-phosh.img.xz" \
+    || die "compression echouee"
+( cd "$OUT" && sha256sum rpi4-phosh.img.xz > rpi4-phosh.img.xz.sha256 )
+ok "image : $OUT/rpi4-phosh.img.xz ($(du -h "$OUT/rpi4-phosh.img.xz" | cut -f1)) - $(cut -d' ' -f1 < "$OUT/rpi4-phosh.img.xz.sha256")"
+echo "    xzcat $OUT/rpi4-phosh.img.xz | sudo dd of=/dev/sdX bs=4M conv=fsync status=progress"

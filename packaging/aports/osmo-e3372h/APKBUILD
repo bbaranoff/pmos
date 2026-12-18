@@ -1,0 +1,31 @@
+# Cle 4G Huawei E3372h comme modem du telephone (depot github.com/bbaranoff/pmos).
+pkgname=osmo-e3372h
+pkgver=1
+pkgrel=0
+pkgdesc="Huawei E3372h : bascule usb_modeswitch, modules, ModemManager"
+url="https://github.com/bbaranoff/pmos"
+arch="noarch"
+license="MIT"
+options="!check"
+depends="
+	usb-modeswitch
+	modemmanager
+	networkmanager-wwan
+	networkmanager-ppp
+	ppp
+	"
+source="
+	40-osmo-e3372h.rules
+	osmo-e3372h.conf
+	"
+
+package() {
+	install -Dm644 "$srcdir"/40-osmo-e3372h.rules \
+		"$pkgdir"/usr/lib/udev/rules.d/40-osmo-e3372h.rules
+	install -Dm644 "$srcdir"/osmo-e3372h.conf \
+		"$pkgdir"/usr/lib/modules-load.d/osmo-e3372h.conf
+}
+
+# filled by tools/osmo-pmos-rpi.sh (pmbootstrap checksum) in its pmaports copy
+sha512sums="
+"

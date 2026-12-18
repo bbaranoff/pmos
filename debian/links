@@ -3,3 +3,4 @@ opt/GSM/pmos/tools/osmo-pmos-build.sh usr/bin/osmo-pmos-build
 opt/GSM/pmos/tools/osmo-pmos-install.sh usr/bin/osmo-pmos-install
 opt/GSM/pmos/tools/osmo-pmos-qemu.sh usr/bin/osmo-pmos-qemu
 opt/GSM/pmos/tools/osmo-pmos-setup.sh usr/bin/osmo-pmos-setup
+opt/GSM/pmos/tools/osmo-pmos-rpi.sh usr/bin/osmo-pmos-rpi

@@ -1,0 +1,37 @@
+#!/bin/sh
+# osmo-rpi4-boot - what the Raspberry Pi firmware needs in /boot, from the
+# kernel postmarketOS installs (device-osmo-rpi4). Run by the package trigger
+# (each kernel install / upgrade) and at install.
+#  - the kernel: linux-postmarketos-stable is an EFI zboot image (/boot/vmlinuz,
+#    PE « MZ..zimg » + gzip payload) that only an EFI loader can start; the Pi
+#    firmware wants the plain arm64 Image: the payload is unpacked to /boot/Image
+#    (offset and size: little-endian u32 at bytes 8 and 12 of the header);
+#  - the dtb: the firmware reads it at the root of the boot partition.
+set -e
+B=/boot
+if [ -f "$B/vmlinuz" ]; then
+	if [ "$(dd if="$B/vmlinuz" bs=1 skip=4 count=4 2>/dev/null)" = "zimg" ]; then
+		off=$(od -An -tu4 -j8 -N4 "$B/vmlinuz" | tr -d ' ')
+		size=$(od -An -tu4 -j12 -N4 "$B/vmlinuz" | tr -d ' ')
+		tail -c +$((off + 1)) "$B/vmlinuz" | head -c "$size" | gzip -dc > "$B/Image.new"
+	else
+		# already a plain (or gzip) Image
+		{ gzip -dc "$B/vmlinuz" 2>/dev/null || cat "$B/vmlinuz"; } > "$B/Image.new"
+	fi
+	if [ "$(dd if="$B/Image.new" bs=1 skip=56 count=4 2>/dev/null)" = "ARMd" ]; then
+		mv -f "$B/Image.new" "$B/Image"
+	else
+		rm -f "$B/Image.new"
+		echo "osmo-rpi4-boot: /boot/vmlinuz is not an arm64 kernel, /boot/Image left as is" >&2
+	fi
+fi
+for f in bcm2711-rpi-4-b.dtb bcm2711-rpi-400.dtb bcm2711-rpi-cm4-io.dtb; do
+	[ -f "$B/dtbs/broadcom/$f" ] && cp -f "$B/dtbs/broadcom/$f" "$B/$f"
+done
+# config.txt pointed back at vmlinuz (Alpine's update-raspberrypi-bootloader,
+# when /etc/update-raspberrypi-bootloader.conf is missing): put Image back
+if [ -f "$B/Image" ] && grep -q '^kernel=vmlinuz' "$B/config.txt" 2>/dev/null; then
+	sed -i -e 's/^kernel=vmlinuz.*/kernel=Image/' \
+		-e 's/^initramfs .*/initramfs initramfs followkernel/' "$B/config.txt"
+fi
+exit 0

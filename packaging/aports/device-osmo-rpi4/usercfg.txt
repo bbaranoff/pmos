@@ -1,0 +1,2 @@
+# usercfg.txt - reglages locaux du firmware (inclus par config.txt).
+# Ex. ecran HDMI tourne : display_hdmi_rotate=1

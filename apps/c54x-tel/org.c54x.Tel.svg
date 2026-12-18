@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <rect x="8" y="8" width="112" height="112" rx="26" fill="#ff8c1a"/>
+  <path d="M44 30c4 0 7 2 8 6l4 14c1 3 0 6-3 8l-6 4c4 9 11 16 20 20l4-6c2-3 5-4 8-3l14 4c4 1 6 4 6 8v8c0 5-4 9-9 9C59 102 26 69 26 39c0-5 4-9 9-9z" fill="#111111"/>
+  <text x="64" y="120" font-family="sans-serif" font-size="13" font-weight="bold" fill="#111111" text-anchor="middle">c54x</text>
+</svg>

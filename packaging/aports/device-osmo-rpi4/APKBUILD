@@ -1,0 +1,57 @@
+# Raspberry Pi 4 du banc osmo (depot github.com/bbaranoff/pmos, packaging/aports).
+# Reference: <https://postmarketos.org/devicepkg>
+# D'apres device-raspberry-pi4 de pmaports v25.06 (retire ensuite de pmaports),
+# mais avec le noyau linux-postmarketos-stable (le notre, voir
+# tools/osmo-pmos-rpi.sh) au lieu de linux-rpi, et systemd.
+pkgname=device-osmo-rpi4
+pkgdesc="Raspberry Pi 4 (osmo, cle Huawei E3372h)"
+pkgver=1
+pkgrel=1
+url="https://github.com/bbaranoff/pmos"
+license="MIT"
+arch="aarch64"
+options="!check !archcheck"
+depends="
+	postmarketos-base
+	busybox
+	raspberrypi-bootloader
+	linux-postmarketos-stable
+	osmo-e3372h
+	"
+makedepends="devicepkg-dev"
+triggers="$pkgname.trigger=/boot/dtbs/broadcom"
+install="$pkgname.post-install"
+subpackages="$pkgname-nonfree-firmware:nonfree_firmware"
+source="
+	deviceinfo
+	modules-initfs
+	config.txt
+	usercfg.txt
+	cmdline.txt
+	osmo-rpi4-boot
+	update-raspberrypi-bootloader.conf
+	"
+
+build() {
+	devicepkg_build $startdir $pkgname
+}
+
+package() {
+	devicepkg_package $startdir $pkgname
+	install -Dm644 "$srcdir"/config.txt "$pkgdir"/boot/config.txt
+	install -Dm644 "$srcdir"/usercfg.txt "$pkgdir"/boot/usercfg.txt
+	install -Dm644 "$srcdir"/cmdline.txt "$pkgdir"/boot/cmdline.txt
+	install -Dm755 "$srcdir"/osmo-rpi4-boot "$pkgdir"/usr/libexec/osmo-rpi4-boot
+	install -Dm644 "$srcdir"/update-raspberrypi-bootloader.conf \
+		"$pkgdir"/etc/update-raspberrypi-bootloader.conf
+}
+
+nonfree_firmware() {
+	pkgdesc="WiFi/Bluetooth firmware (Broadcom)"
+	depends="linux-firmware-brcm linux-firmware-cypress"
+	mkdir "$subpkgdir"
+}
+
+# filled by tools/osmo-pmos-rpi.sh (pmbootstrap checksum) in its pmaports copy
+sha512sums="
+"
