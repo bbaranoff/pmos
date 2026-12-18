@@ -1,0 +1,26 @@
+# Le noeud GSM du Pi (c54x-noeud-pi) : le PBX du banc (gabarits Asterisk, commande pbx)
+# Comme le paquet Debian osmo-banc-pbx : l'arbre du depot github.com/bbaranoff/pbx tel
+# quel dans /opt/GSM/pbx (le chemin de tout le banc), rien a compiler.
+pkgname=osmo-banc-pbx
+pkgver=0.1_git20261218
+_commit=c8eb98a809555e32c85b8ae8aaeb5fd094fb275b
+pkgrel=0
+pkgdesc="Banc GSM : le PBX du banc (gabarits Asterisk, commande pbx)"
+url="https://github.com/bbaranoff/pbx"
+arch="noarch"
+license="GPL-3.0-or-later"
+options="!check !fhs"
+depends="bash"
+source="pbx-$_commit.tar.gz::https://github.com/bbaranoff/pbx/archive/$_commit.tar.gz"
+builddir="$srcdir/pbx-$_commit"
+
+package() {
+	mkdir -p "$pkgdir"/opt/GSM/pbx "$pkgdir"/usr/bin
+	tar --exclude=./debian --exclude=./dist --exclude=./.github --exclude=./.gitignore \
+		-cf - . | tar -C "$pkgdir"/opt/GSM/pbx -xf -
+	ln -s /opt/GSM/pbx/pbx "$pkgdir"/usr/bin/pbx
+}
+
+sha512sums="
+796a1584bee284f0003e30f8839a85dd981739503dd7e25faaf36a962259aca175ca8fc48de7fe5e1810fb1fcbd1240b7b3198924fe097bd580f315de987efc8  pbx-c8eb98a809555e32c85b8ae8aaeb5fd094fb275b.tar.gz
+"

@@ -1,0 +1,30 @@
+# Le noeud GSM du Pi (c54x-noeud-pi) : le reseau Osmocom du banc (configurations, lanceur operator/osmocom)
+# Comme le paquet Debian osmo-banc-operator : l'arbre du depot github.com/bbaranoff/operator tel
+# quel dans /opt/GSM/operator (le chemin de tout le banc), rien a compiler.
+pkgname=osmo-banc-operator
+pkgver=0.1_git20261218
+_commit=ddb564764c04ad868f55812bc2ffc573da3a9fa6
+pkgrel=0
+pkgdesc="Banc GSM : le reseau Osmocom du banc (configurations, lanceur operator/osmocom)"
+url="https://github.com/bbaranoff/operator"
+arch="noarch"
+license="GPL-3.0-or-later"
+options="!check !fhs"
+install="$pkgname.post-install $pkgname.post-upgrade"
+depends="bash coreutils procps-ng iproute2 grep sed gawk findutils util-linux python3 py3-numpy tmux socat osmo-banc-pbx"
+source="operator-$_commit.tar.gz::https://github.com/bbaranoff/operator/archive/$_commit.tar.gz"
+builddir="$srcdir/operator-$_commit"
+
+package() {
+	mkdir -p "$pkgdir"/opt/GSM/operator "$pkgdir"/usr/bin
+	tar --exclude=./debian --exclude=./dist --exclude=./.github --exclude=./.gitignore \
+		-cf - . | tar -C "$pkgdir"/opt/GSM/operator -xf -
+	ln -s /opt/GSM/operator/operator "$pkgdir"/usr/bin/operator
+	ln -s /opt/GSM/operator/op_norf "$pkgdir"/usr/bin/op_norf
+	ln -s /opt/GSM/operator/osmocom "$pkgdir"/usr/bin/osmocom
+	ln -s /opt/GSM/operator/install_configs "$pkgdir"/usr/bin/install_configs
+}
+
+sha512sums="
+ecbb6e4c70bc6f1421eef16609c300d38b356256511be0af1160c0ba82a716fdbb9a69483a8d9a8488ae5a716426b6750b3a47a695b2f136360be090029974ed  operator-ddb564764c04ad868f55812bc2ffc573da3a9fa6.tar.gz
+"

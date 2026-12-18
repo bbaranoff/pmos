@@ -32,7 +32,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 UA = "c54x-tel-pmOS/" + VERSION
 SITE = "https://c54x.org"
 C54X = {"url": "https://c54x.org", "api": "https://m.c54x.org/web/api/", "auth": SITE + "/web/_auth/",
@@ -76,6 +76,17 @@ def normalise(url):
     if p.hostname.lower() in ("c54x.org", "www.c54x.org", "m.c54x.org"):
         return ""
     return "%s://%s%s" % (p.scheme, p.netloc, p.path.rstrip("/"))
+
+
+# [0.3] THE PI'S OWN NODE (c54x-noeud-pi): the bench runs on this Pi and its
+# osmo-web listens on 127.0.0.1:8080 only (nothing leaves the Pi, no SIP).
+LOCAL = "http://127.0.0.1:8080"
+LOCAL_MARK = ("/usr/bin/osmo-web", "/etc/c54x/noeud-local")
+
+
+def local_node():
+    """LOCAL when this Pi carries its own node (package c54x-noeud-pi), else ''."""
+    return LOCAL if any(os.path.exists(f) for f in LOCAL_MARK) else ""
 
 
 def is_c54x(n):

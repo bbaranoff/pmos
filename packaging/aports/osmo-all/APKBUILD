@@ -1,0 +1,23 @@
+# Le noeud GSM du Pi (c54x-noeud-pi) : la commande osmo-all (tout le banc dans
+# une session tmux : interface, osmocom, dspcon, qosmocon, mobile), prise dans
+# le depot osmo-ppa (osmo-all/osmo-all) au commit $_commit. Les metapaquets
+# Debian osmo-all / osmo-dsp sont remplaces ici par c54x-noeud-pi.
+pkgname=osmo-all
+pkgver=0.1_git20261217
+_commit=c3791337a25f342577e49c87d57f7ee7fc9647c9
+pkgrel=0
+pkgdesc="Banc GSM : osmo-all, tout le banc dans une session tmux"
+url="https://github.com/bbaranoff/osmo-ppa"
+arch="noarch"
+license="GPL-3.0-or-later"
+options="!check"
+depends="bash tmux coreutils procps-ng gawk"
+source="osmo-all-$_commit::https://raw.githubusercontent.com/bbaranoff/osmo-ppa/$_commit/osmo-all/osmo-all"
+
+package() {
+	install -Dm755 "$srcdir"/osmo-all-$_commit "$pkgdir"/usr/bin/osmo-all
+}
+
+sha512sums="
+8dba60d1fdb148d036a02ef06451465ed5f918d7e4b5188996c38b938f06f11601bce58574aee425dda2b750544dd963d545fecdb7131064028e40a3c2f27804  osmo-all-c3791337a25f342577e49c87d57f7ee7fc9647c9
+"

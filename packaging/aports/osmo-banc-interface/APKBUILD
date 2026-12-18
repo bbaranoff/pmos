@@ -1,0 +1,29 @@
+# Le noeud GSM du Pi (c54x-noeud-pi) : l'air du banc (pont osmo-bts-trx <-> DSP emule, voix)
+# Comme le paquet Debian osmo-banc-interface : l'arbre du depot github.com/bbaranoff/interface tel
+# quel dans /opt/GSM/interface (le chemin de tout le banc), rien a compiler.
+pkgname=osmo-banc-interface
+pkgver=0.1_git20261218
+_commit=ed7cd599e46de7fb7fef536ddc018d377e6e4be7
+pkgrel=0
+pkgdesc="Banc GSM : l'air du banc (pont osmo-bts-trx <-> DSP emule, voix)"
+url="https://github.com/bbaranoff/interface"
+arch="noarch"
+license="GPL-3.0-or-later"
+options="!check !fhs"
+depends="bash coreutils procps-ng iproute2 grep sed gawk findutils util-linux python3 py3-numpy gsm libosmocore socat pulseaudio-utils"
+source="interface-$_commit.tar.gz::https://github.com/bbaranoff/interface/archive/$_commit.tar.gz"
+builddir="$srcdir/interface-$_commit"
+
+package() {
+	mkdir -p "$pkgdir"/opt/GSM/interface "$pkgdir"/usr/bin
+	tar --exclude=./debian --exclude=./dist --exclude=./.github --exclude=./.gitignore \
+		-cf - . | tar -C "$pkgdir"/opt/GSM/interface -xf -
+	ln -s /opt/GSM/interface/interface "$pkgdir"/usr/bin/interface
+	ln -s /opt/GSM/interface/grgsm "$pkgdir"/usr/bin/grgsm
+	ln -s /opt/GSM/interface/pont/norf.py "$pkgdir"/usr/bin/norf
+	ln -s /opt/GSM/interface/no_rf "$pkgdir"/usr/bin/no_rf
+}
+
+sha512sums="
+67baa5a7060afcd9f327ffa1fd77741758c541816d354eb91a66600d6883b40f9d8b6b75f1b7097bcfda27f58eee32881784d5960ee4bf4bc45133aa48daa2e8  interface-ed7cd599e46de7fb7fef536ddc018d377e6e4be7.tar.gz
+"

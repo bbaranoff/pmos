@@ -4,7 +4,7 @@
 # c54x-modem (le « modem » oFono de GNOME Calls par ce noeud, et le son).
 # Les sources sont copiees ici depuis apps/c54x-tel par tools/osmo-pmos-rpi.sh.
 pkgname=c54x-tel
-pkgver=0.2.0
+pkgver=0.3.0
 pkgrel=0
 pkgdesc="c54x.org : le telephone de Phosh par le noeud c54x (Calls, SMS)"
 url="https://c54x.org"

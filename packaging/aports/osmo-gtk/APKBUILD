@@ -1,0 +1,26 @@
+# Le noeud GSM du Pi (c54x-noeud-pi) : osmo-web, la console web du banc (et la fenetre GTK)
+# Comme le paquet Debian osmo-gtk : l'arbre du depot github.com/bbaranoff/osmo-gtk tel
+# quel dans /opt/GSM/osmo-gtk (le chemin de tout le banc), rien a compiler.
+pkgname=osmo-gtk
+pkgver=0.1_git20261218
+_commit=f370b319e945664287950d2172b80e87a811f8b5
+pkgrel=0
+pkgdesc="Banc GSM : osmo-web, la console web du banc (et la fenetre GTK)"
+url="https://github.com/bbaranoff/osmo-gtk"
+arch="noarch"
+license="GPL-3.0-or-later"
+options="!check !fhs"
+depends="python3"
+source="osmo-gtk-$_commit.tar.gz::https://github.com/bbaranoff/osmo-gtk/archive/$_commit.tar.gz"
+builddir="$srcdir/osmo-gtk-$_commit"
+
+package() {
+	mkdir -p "$pkgdir"/opt/GSM/osmo-gtk "$pkgdir"/usr/bin
+	tar --exclude=./debian --exclude=./dist --exclude=./.github --exclude=./.gitignore \
+		-cf - . | tar -C "$pkgdir"/opt/GSM/osmo-gtk -xf -
+	ln -s /opt/GSM/osmo-gtk/tools/osmo-web "$pkgdir"/usr/bin/osmo-web
+}
+
+sha512sums="
+aab0675b033de952e6a5453976d83fdfd95ffd2011e6f6d38eed63f4e73cc872fbe4c0bbd9699d3512064f19814a191098587cbe6609699f2307dfbd60edb99f  osmo-gtk-f370b319e945664287950d2172b80e87a811f8b5.tar.gz
+"

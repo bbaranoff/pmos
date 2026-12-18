@@ -139,6 +139,11 @@ class Window(Adw.ApplicationWindow):
         b = Gtk.Button(label="c54x.org", css_classes=["suggested-action", "pill"])
         b.connect("clicked", lambda *_: self.use_node(""))
         box.append(b)
+        if nd.local_node():
+            # [0.3] the node of this Pi (c54x-noeud-pi): osmo-web on 127.0.0.1
+            bl = Gtk.Button(label="Le nœud de ce Pi (127.0.0.1)", css_classes=["pill"])
+            bl.connect("clicked", lambda *_: self.use_node(nd.local_node()))
+            box.append(bl)
         g = Adw.PreferencesGroup(title="Mon nœud", description="Adresse IP ou nom, port facultatif, http ou https "
                                  "(ex. 192.168.1.20:8080, http://10.99.0.1:8089, https://noeud.example/web/)")
         self.e_node = Adw.EntryRow(title="Adresse de mon nœud")

@@ -1,0 +1,5 @@
+#!/bin/sh
+# les configurations du banc a leur place (/etc/osmocom, /etc/asterisk), rendues
+# avec leurs valeurs par defaut ; un fichier modifie a la main est garde
+/opt/GSM/operator/install_configs --auto >&2 || true
+exit 0
