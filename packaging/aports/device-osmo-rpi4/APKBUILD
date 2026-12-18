@@ -4,9 +4,9 @@
 # mais avec le noyau linux-postmarketos-stable (le notre, voir
 # tools/osmo-pmos-rpi.sh) au lieu de linux-rpi, et systemd.
 pkgname=device-osmo-rpi4
-pkgdesc="Raspberry Pi 4 (osmo, cle Huawei E3372h)"
+pkgdesc="Raspberry Pi 4 (osmo, cle Huawei E3372h, ecran TFT 3.5 SPI)"
 pkgver=1
-pkgrel=1
+pkgrel=3
 url="https://github.com/bbaranoff/pmos"
 license="MIT"
 arch="aarch64"
@@ -18,9 +18,9 @@ depends="
 	linux-postmarketos-stable
 	osmo-e3372h
 	"
-makedepends="devicepkg-dev"
+makedepends="devicepkg-dev dtc"
 triggers="$pkgname.trigger=/boot/dtbs/broadcom"
-install="$pkgname.post-install"
+install="$pkgname.post-install $pkgname.post-upgrade"
 subpackages="$pkgname-nonfree-firmware:nonfree_firmware"
 source="
 	deviceinfo
@@ -30,10 +30,15 @@ source="
 	cmdline.txt
 	osmo-rpi4-boot
 	update-raspberrypi-bootloader.conf
+	c54x-tft35.dts
+	c54x-tft35.conf
+	phoc.ini
 	"
 
 build() {
 	devicepkg_build $startdir $pkgname
+	# the overlay of the 3.5" SPI TFT, for the Pi firmware (dtoverlay=)
+	dtc -@ -q -I dts -O dtb -o "$srcdir"/c54x-tft35.dtbo "$srcdir"/c54x-tft35.dts
 }
 
 package() {
@@ -44,6 +49,10 @@ package() {
 	install -Dm755 "$srcdir"/osmo-rpi4-boot "$pkgdir"/usr/libexec/osmo-rpi4-boot
 	install -Dm644 "$srcdir"/update-raspberrypi-bootloader.conf \
 		"$pkgdir"/etc/update-raspberrypi-bootloader.conf
+	install -Dm644 "$srcdir"/c54x-tft35.dtbo "$pkgdir"/boot/overlays/c54x-tft35.dtbo
+	install -Dm644 "$srcdir"/c54x-tft35.conf \
+		"$pkgdir"/usr/lib/modules-load.d/c54x-tft35.conf
+	install -Dm644 "$srcdir"/phoc.ini "$pkgdir"/etc/phosh/phoc.ini
 }
 
 nonfree_firmware() {

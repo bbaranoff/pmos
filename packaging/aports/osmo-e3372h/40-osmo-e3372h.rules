@@ -1,5 +1,6 @@
 # Huawei E3372h (osmo-e3372h) : la cle arrive en stockage de masse (CD virtuel
-# du « Mobile Partner », 12d1:1f01). usb_modeswitch -J (HuaweiNewMode) la
+# du « Mobile Partner », 12d1:1f01 ; vu aussi en 12d1:14fe sur un Pi 4 reel,
+# 2026-12-18). usb_modeswitch -J (HuaweiNewMode) la
 # bascule en modem :
 #   - firmware « stick » (E3372h-153...) -> 12d1:1506 : ports serie AT (option)
 #     + reseau NCM (huawei_cdc_ncm) -> ModemManager (plugin huawei) : SMS, data ;
@@ -7,3 +8,4 @@
 #     cdc_ether (routeur NAT 192.168.8.1) -> NetworkManager en DHCP : data seule.
 ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="12d1", ATTR{idProduct}=="1f01", RUN+="/usr/sbin/usb_modeswitch -v 12d1 -p 1f01 -J"
 ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="12d1", ATTR{idProduct}=="155b", RUN+="/usr/sbin/usb_modeswitch -v 12d1 -p 155b -J"
+ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="12d1", ATTR{idProduct}=="14fe", RUN+="/usr/sbin/usb_modeswitch -v 12d1 -p 14fe -J"

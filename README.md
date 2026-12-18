@@ -70,7 +70,8 @@ bbaranoff/osmo-operator, as `rpi4-phosh.img.xz`.
 | `packaging/aports/device-osmo-rpi4` | the device: Pi firmware -> `/boot/vmlinuz` + `/boot/initramfs` + dtb, no U-Boot, MBR + FAT32 |
 | `packaging/aports/osmo-e3372h` | usb_modeswitch rule, modules, ModemManager / NetworkManager |
 | `packaging/aports/c54x-site` | c54x.org launcher, Phosh favourites (`90_c54x.gschema.override`) |
-| `packaging/aports/c54x-tel` + `apps/c54x-tel` | the telephone of c54x.org (GTK4/libadwaita) |
+| `packaging/aports/c54x-tel` + `apps/c54x-tel` | the phone through the c54x node: c54x-tel (GTK4/libadwaita), c54x-modem (GNOME Calls) |
+| `tools/rpi-install.sh` | brings a Pi already flashed to the level of the latest image (`curl ... \| sudo sh`) |
 
 **The kernel.** Ours: `linux-postmarketos-stable` (7.0.12 on v26.06), the very package of the bench
 phone. Its exact config is the one of the release `pmos-image` (osmo-build-pmos-kernel_v26.06_amd64.deb
@@ -80,8 +81,8 @@ phone. Its exact config is the one of the release `pmos-image` (osmo-build-pmos-
 already has the BCM2711 of the Pi 4: vc4/v3d, PCIe + VL805 xHCI, SDHCI, GENET), then the E3372h
 options (`USB_WDM`, `USB_NET_HUAWEI_CDC_NCM`, `USB_NET_CDC_MBIM`, `USB_NET_QMI_WWAN`, with
 `CDC_NCM`, `CDCETHER`, `USB_SERIAL_OPTION` already there). Report: `dist/rpi4-kernel-options.txt`.
-Same pkgver/pkgrel as the repository: the script checks that the apk built has `ppp_async.ko`
-and `huawei_cdc_ncm.ko`.
+pkgrel = the repository's + 100 (`OSMO_RPI_KREL`); the script checks that the apk built has
+`ppp_async.ko`, `huawei_cdc_ncm.ko`, `ili9486.ko` and `ads7846.ko`.
 
 **Flashing.**
 
@@ -99,14 +100,55 @@ default, `OSMO_PMOS_PASSWORD`; change it with `passwd`). Serial console on GPIO 
 - *HiLink* firmware (E3372h-320/607, 12d1:14dc): a network card (`cdc_ether`, the stick routes,
   192.168.8.1) -> NetworkManager, **data only**; its SMS stay behind its web interface.
 
-**Voice: no.** The E3372h has no voice path (no PCM/USB audio, voice disabled in the firmware):
-GNOME Calls will not make GSM calls through it. Calls go through **c54x-tel** (the phone of
-c54x.org: the emulated mobile of the bench, its sound over HTTPS, played and recorded with
-pacat), data and SMS through
-the stick.
+**The 3.5" SPI TFT.** Waveshare 3.5" (LCD35 / MPI3501: ILI9486 320x480 + XPT2046 touch) plugged
+on the GPIO header: the kernel has the mainline drivers (`TINYDRM_ILI9486`, `TOUCHSCREEN_ADS7846`,
+`configs/pmos/rpi4-kernel-tft35.config`), `device-osmo-rpi4` the overlay
+(`c54x-tft35.dts` -> `/boot/overlays/c54x-tft35.dtbo`, `dtoverlay=c54x-tft35` in `config.txt`: SPI0,
+LCD on CE0 + D/C GPIO24 + reset GPIO25, touch on CE1 + PENIRQ GPIO17). Phosh shows on it in portrait
+at scale 1 (`/etc/phosh/phoc.ini`, output `SPI-1`); phoc renders on the Pi's GPU and copies to the
+panel; HDMI stays active beside it (TFT alone: Phosh is on the TFT; HDMI plugged in too: Phosh should
+take the HDMI screen as its main one - not checked on hardware -, the TFT extending it). The
+overlay is the one first put by hand on a real Pi (SPI 16 MHz, touch axes swapped); it has no
+parameters: rotation and touch axes are changed in `c54x-tft35.dts`. Without
+the TFT, remove `dtoverlay=c54x-tft35`: the bus is write-only, so the panel would be « there » anyway and
+an invisible output would sit beside the HDMI.
 
-**c54x-tel.** The first screen of the Android app (0.21+), native: sign in (e-mail/password,
-Google/GitHub in the browser with PKCE back through `c54x://`, or the console's link), then
-« Lancer mon mobile », keypad and calls (`api/appel`, sound `api/son`), SMS conversations
-(`api/sms`). Nothing is baked in: the session (12 h) lives in `~/.config/c54x-tel/session.json`
-(0600). Packages of the image: `RPI_EXTRA` in `tools/osmo-pmos-rpi.sh`, `OSMO_RPI_EXTRA=a,b` to add.
+**Voice: no, through the stick.** The E3372h has no voice path (no PCM/USB audio, voice disabled in
+the firmware): it keeps data and the operator's SMS (ModemManager, Chatty).
+
+**The phone goes through the c54x node.** ONE choice for the whole phone, on the first launch of
+« Téléphone c54x » (c54x-tel): **c54x.org** (default) or **the address of one's own node** (IP or
+name, port, http or https: `192.168.1.20:8080`, `http://10.99.0.1:8089`, `https://node/web/`),
+changeable in its menu « Nœud… », preset by `rpi-install.sh --noeud` (`/etc/c54x/noeud`; the choice
+made in the app is `~/.config/c54x-tel/noeud.json`). The way is the HTTP(S) API of the web console
+(`<node>/web/api/` or `<node>/api/`: `ms`, `appel`, `sms`, `son-ws`), **no SIP**:
+- **GNOME Calls** (the Téléphone app, first in the dock) calls through **c54x-modem**: a « modem »
+  speaking the part of oFono's D-Bus API Calls uses (`org.ofono` on the system bus, oFono itself
+  is not installed; `org.c54x.Modem.conf` lets the session user own the name; Calls loads its
+  `ofono` plugin, `91_c54x-tel.gschema.override`). Dial / answer / hang up -> `api/appel`; call
+  state <- `api/sms` (`appel`, the call control state of the mobile); caller <- `api/mobile-vty`;
+  sound <-> `api/son-ws` (one WebSocket, s16le 8 kHz) <-> pacat as a phone stream (callaudiod,
+  Calls' mute act on it). Calls shows the modem « node · number » while the user is signed in and
+  his mobile runs. No DTMF (the API has none).
+- **SMS of the node**: c54x-tel (conversations, `sms:` links via `/etc/xdg/phosh-mimeapps.list`);
+  c54x-modem announces the received ones as notifications. Chatty stays on the stick's SMS:
+  its SMS backend is ModemManager only, and a fake ModemManager would take the bus name the
+  stick needs.
+- **c54x-tel** is the sign-in (c54x.org: e-mail/password, Google/GitHub with PKCE back through
+  `c54x://`, the console's QR link; a node made like c54x.org: the same at `<node>/web/_auth/`;
+  a node without it: login/password of its reverse proxy as HTTP Basic, or nothing on a LAN),
+  « Lancer mon mobile », the SMS. Sessions per node in `~/.config/c54x-tel/session.json` (0600),
+  nothing baked in.
+
+**A Pi already flashed.** Everything above without re-flashing, on the Pi:
+
+    curl -fsSL https://raw.githubusercontent.com/bbaranoff/pmos/main/tools/rpi-install.sh | sudo sh
+    curl -fsSL https://raw.githubusercontent.com/bbaranoff/pmos/main/tools/rpi-install.sh | sudo sh -s -- --noeud http://IP:PORT
+
+It fetches `rpi4-apks.tar` (+ `.sha256`) from the `pmos-image` release (made by `osmo-pmos-rpi`:
+our kernel, device-osmo-rpi4, osmo-e3372h, c54x-site, c54x-tel and the public key they are signed
+with), checks it, `apk add --upgrade`, refreshes `/boot`, enables the TFT overlay and asks for a
+reboot. Our kernel carries `pkgrel` r100+ (the repository's + 100) so that apk takes it over the
+mirror's build of the same version.
+
+Packages of the image: `RPI_EXTRA` in `tools/osmo-pmos-rpi.sh`, `OSMO_RPI_EXTRA=a,b` to add.

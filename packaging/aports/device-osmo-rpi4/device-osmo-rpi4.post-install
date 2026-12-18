@@ -1,3 +1,15 @@
 #!/bin/sh
+# /boot : Image, dtb, config.txt (osmo-rpi4-boot)
 /usr/libexec/osmo-rpi4-boot
+
+# phrog (le greeter) sans clavier, souris ni tactile : phoc s'arrete sur
+# « libinput initialization failed, no input devices » et greetd boucle jusqu'a
+# start-limit-hit. greetd nettoie l'environnement : la variable se met dans la
+# commande du greeter (/etc/phrog/greetd-config.toml, fichier de config de
+# greetd-phrog : modifie une fois, a l'identique ensuite).
+f=/etc/phrog/greetd-config.toml
+if [ -f "$f" ] && ! grep -q 'WLR_LIBINPUT_NO_DEVICES' "$f"; then
+	[ -f "$f.orig" ] || cp -p "$f" "$f.orig"
+	sed -i 's|^command = "/usr/libexec/phrog-greetd-session"|command = "env WLR_LIBINPUT_NO_DEVICES=1 /usr/libexec/phrog-greetd-session"|' "$f"
+fi
 exit 0

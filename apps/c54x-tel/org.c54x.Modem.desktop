@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Modem c54x
+Comment=Les appels de GNOME Calls par le nœud c54x (c54x.org ou le vôtre)
+Exec=c54x-modem
+Icon=org.c54x.Tel
+Terminal=false
+NoDisplay=true
+X-GNOME-AutoRestart=true
+X-GNOME-Autostart-Phase=Applications
+X-GNOME-Autostart-Notify=false

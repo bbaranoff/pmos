@@ -1,7 +1,7 @@
 # Cle 4G Huawei E3372h comme modem du telephone (depot github.com/bbaranoff/pmos).
 pkgname=osmo-e3372h
 pkgver=1
-pkgrel=0
+pkgrel=1
 pkgdesc="Huawei E3372h : bascule usb_modeswitch, modules, ModemManager"
 url="https://github.com/bbaranoff/pmos"
 arch="noarch"

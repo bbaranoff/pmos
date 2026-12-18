@@ -14,6 +14,10 @@ disable_overscan=1
 # console serie sur les GPIO 14/15 (mini-UART = ttyS1 en mainline)
 enable_uart=1
 dtparam=audio=on
+# ecran TFT Waveshare 3.5" SPI (ILI9486 + tactile XPT2046) sur le GPIO :
+# /boot/overlays/c54x-tft35.dtbo (voir l en-tete de c54x-tft35.dts). L HDMI
+# reste actif a cote. Sans l ecran : retirer la ligne.
+dtoverlay=c54x-tft35
 [all]
 # reglages locaux : /boot/usercfg.txt (non ecrase par les mises a jour)
 include usercfg.txt

@@ -1,0 +1,51 @@
+// c54x-tft35.dts - overlay for the Waveshare 3.5" SPI TFT (LCD35 / MPI3501
+// « type A »: ILI9486 320x480 via 16-bit shift registers + ADS7846/XPT2046
+// touch) on a Raspberry Pi 4, for the MAINLINE dtb and drivers of
+// linux-postmarketos-stable (DRM ili9486 « tinydrm », input ads7846), not
+// the fbtft overlay of Raspberry Pi OS. The one put by hand on the real Pi
+// (2026-12-18), the dt-bindings macros written as numbers so that dtc alone
+// builds it (APKBUILD): GPIO_ACTIVE_HIGH 0, GPIO_ACTIVE_LOW 1,
+// IRQ_TYPE_EDGE_FALLING 2.
+// SPI0 (pins spi0_gpio7: CE1 7, CE0 8, MISO 9, MOSI 10, SCLK 11): LCD on CE0,
+// D/C GPIO24, RESET GPIO25 (active high, as in the ili9486 binding's example);
+// touch on CE1, PENIRQ GPIO17. /boot/overlays/c54x-tft35.dtbo,
+// « dtoverlay=c54x-tft35 » in /boot/config.txt.
+/dts-v1/;
+/plugin/;
+/ {
+	compatible = "brcm,bcm2711";
+	fragment@0 {
+		target = <&spi>;
+		__overlay__ {
+			status = "okay";
+			pinctrl-names = "default";
+			pinctrl-0 = <&spi0_gpio7>;
+			/* chip selects as GPIOs (GPIO_ACTIVE_LOW): spi-bcm2835 looks for the
+			   GPIO chip "pinctrl-bcm2835", which the BCM2711 calls "pinctrl-bcm2711" --
+			   with native chip selects, no SPI device is created on a Pi 4 */
+			cs-gpios = <&gpio 8 1>, <&gpio 7 1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			display@0 {
+				compatible = "waveshare,rpi-lcd-35", "ilitek,ili9486";
+				reg = <0>;
+				spi-max-frequency = <16000000>;
+				dc-gpios = <&gpio 24 0>;
+				reset-gpios = <&gpio 25 0>;
+				rotation = <0>;
+			};
+			touch@1 {
+				compatible = "ti,ads7846";
+				reg = <1>;
+				spi-max-frequency = <2000000>;
+				interrupt-parent = <&gpio>;
+				interrupts = <17 2>;
+				pendown-gpio = <&gpio 17 1>;
+				ti,x-plate-ohms = /bits/ 16 <60>;
+				ti,pressure-max = /bits/ 16 <255>;
+				ti,swap-xy;
+				wakeup-source;
+			};
+		};
+	};
+};

@@ -24,12 +24,14 @@
 #   POST .../_auth/api/exchange {code, verifier}   (PKCE: C = base64url(sha256(verifier)))
 # NO SECRET IN THE PACKAGE: the user signs in on first launch. The session is
 # kept in ~/.config/c54x-tel/session.json (mode 0600; no Keystore on Linux).
-# The sound: pacat (pulseaudio-utils: PulseAudio, or PipeWire's pulse server),
-# else pw-cat (pipewire-tools).
+# [0.2] THE NODE IS A CHOICE (c54x_noeud.py): c54x.org, or the user's own node
+# (asked on first launch, menu « Nœud… », preset by rpi-install.sh --noeud),
+# for the whole phone: the calls go through GNOME Calls and c54x-modem (which
+# also plays the sound of every call and announces the SMS); this window is
+# the sign-in, the SMS (x-scheme-handler/sms) and the mobile of the bench.
 # =============================================================================
 import base64
 import hashlib
-import json
 import os
 import secrets
 import subprocess
@@ -46,143 +48,21 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
+sys.path.insert(0, "/usr/share/c54x-tel")
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import c54x_noeud as nd  # noqa: E402
+from c54x_noeud import Reply, store, api, auth, SITE, VERSION, OPENER, UA  # noqa: E402,F401
+
 APP_ID = "org.c54x.Tel"
-VERSION = "0.1.0"
-SITE = "https://c54x.org"
-AUTH = SITE + "/web/_auth/"
-API = "https://m.c54x.org/web/api/"
-UA = "c54x-tel-pmOS/" + VERSION
-CONF = os.path.join(GLib.get_user_config_dir(), "c54x-tel")
-STATE = os.path.join(CONF, "session.json")
 INCOMING = ("CALL_RECEIVED", "CALL_PRESENT")
 CALL_TEXT = {
-    "CALL_RECEIVED": "Appel entrant", "CALL_PRESENT": "Appel entrant",
     "MO_CALL_PROC": "Appel en cours…", "CALL_DELIVERED": "Ça sonne…",
     "ACTIVE": "En communication", "DISCONNECT_IND": "Fin de l'appel", "RELEASE_REQ": "Fin de l'appel",
 }
 
 
-# ── the state on disk: session, PKCE verifier, read counters, call journal ───
-class Store:
-    def __init__(self):
-        self.d = {}
-        try:
-            with open(STATE, encoding="utf-8") as f:
-                self.d = json.load(f)
-        except (OSError, ValueError):
-            self.d = {}
-
-    def save(self):
-        os.makedirs(CONF, mode=0o700, exist_ok=True)
-        tmp = STATE + ".tmp"
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(self.d, f)
-        os.replace(tmp, STATE)
-
-    def get(self, k, default=None):
-        return self.d.get(k, default)
-
-    def set(self, **kw):
-        for k, v in kw.items():
-            if v is None:
-                self.d.pop(k, None)
-            else:
-                self.d[k] = v
-        self.save()
-
-    # the session: « address|expiry (ms)|signature », valid one more minute at least
-    def session(self):
-        v = self.d.get("g_s2") or ""
-        parts = v.split("|")
-        if len(parts) != 3:
-            return None
-        try:
-            exp = int(parts[1])
-        except ValueError:
-            return None
-        return v if exp > time.time() * 1000 + 60_000 else None
-
-    def email(self):
-        s = self.session()
-        return s.split("|")[0] if s else ""
-
-
-store = Store()
-
-
-# ── HTTP ─────────────────────────────────────────────────────────────────────
-class Reply:
-    def __init__(self, code, text):
-        self.code, self.text = code, text
-        try:
-            self.json = json.loads(text) if text else None
-        except ValueError:
-            self.json = None
-
-    @property
-    def ok(self):
-        return 200 <= self.code < 300
-
-    @property
-    def sign_in(self):
-        return self.code == 401 or 300 <= self.code < 400
-
-    def why(self):
-        d = self.json if isinstance(self.json, dict) else {}
-        e = d.get("erreur") or ""
-        if e:
-            return e
-        if self.code == -1:
-            return "c54x.org injoignable"
-        if self.sign_in:
-            return "c54x.org demande la connexion"
-        if self.code == 403:
-            return "réservé à l'administrateur du banc"
-        return "c54x.org répond HTTP %d" % self.code
-
-
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *a, **kw):
-        return None
-
-
-OPENER = urllib.request.build_opener(NoRedirect)
-
-
-def cookie():
-    s = store.session()
-    return ("g_s2=%s; g_vis=1" % s) if s else "g_vis=1"
-
-
-def http(url, body=None, timeout=10, with_cookie=True):
-    h = {"User-Agent": UA, "Accept": "application/json"}
-    if with_cookie:
-        h["Cookie"] = cookie()
-    data = None
-    if body is not None:
-        data = json.dumps(body).encode()
-        h["Content-Type"] = "application/json"
-    req = urllib.request.Request(url, data=data, headers=h, method="POST" if data is not None else "GET")
-    try:
-        with OPENER.open(req, timeout=timeout) as r:
-            return Reply(r.status, r.read().decode("utf-8", "replace"))
-    except urllib.error.HTTPError as e:
-        try:
-            t = e.read().decode("utf-8", "replace")
-        except Exception:
-            t = ""
-        return Reply(e.code, t)
-    except Exception:
-        return Reply(-1, "")
-
-
-def api(path, body=None, timeout=10):
-    return http(API + path, body, timeout)
-
-
-def auth(path, body=None):
-    return http(AUTH + path, body, 20, with_cookie=False)
+def nom():
+    return nd.current().get("nom") or "c54x.org"
 
 
 def in_thread(fn, done=None):
@@ -195,128 +75,6 @@ def in_thread(fn, done=None):
         if done:
             GLib.idle_add(lambda: (done(r), False)[1])
     threading.Thread(target=run, daemon=True).start()
-
-
-# ── the sound of a call: api/son <-> PipeWire ────────────────────────────────
-class CallAudio:
-    def __init__(self, say):
-        self.say = say
-        self.on = False
-        self.muted = False
-        self.gen = 0
-        self.procs = []
-
-    def start(self):
-        if self.on:
-            return
-        self.on = True
-        self.gen += 1
-        g = self.gen
-        self.say("son : connexion…")
-        threading.Thread(target=self.listen, args=(g,), daemon=True).start()
-        threading.Thread(target=self.talk, args=(g,), daemon=True).start()
-
-    def stop(self):
-        if not self.on:
-            return
-        self.on = False
-        self.gen += 1
-        self.muted = False
-        for p in self.procs:
-            try:
-                p.kill()
-            except Exception:  # noqa: BLE001
-                pass
-        self.procs = []
-        self.say("")
-
-    def alive(self, g):
-        return self.on and self.gen == g
-
-    def _pw(self, mode):
-        """A raw s16le mono 8 kHz pipe to the speaker (playback) or from the microphone (record)."""
-        import shutil
-        if shutil.which("pacat"):
-            cmd = ["pacat", "--playback" if mode == "playback" else "--record", "--raw", "--rate=8000",
-                   "--channels=1", "--format=s16le", "--latency-msec=100", "--property=media.role=phone",
-                   "--client-name=c54x-tel"]
-        elif shutil.which("pw-cat"):
-            cmd = ["pw-cat", "--" + mode, "--rate", "8000", "--channels", "1", "--format", "s16",
-                   "--media-role", "Communication", "-"]
-        else:
-            raise OSError("ni pacat ni pw-cat")
-        p = subprocess.Popen(cmd,
-                             stdin=subprocess.PIPE if mode == "playback" else subprocess.DEVNULL,
-                             stdout=subprocess.PIPE if mode == "record" else subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL)
-        self.procs.append(p)
-        return p
-
-    def listen(self, g):
-        try:
-            out = self._pw("playback")
-        except OSError:
-            GLib.idle_add(self.say, "son : ni pacat ni pw-cat (paquet pulseaudio-utils)")
-            return
-        try:
-            while self.alive(g):
-                req = urllib.request.Request(API + "son", headers={"User-Agent": UA, "Cookie": cookie()})
-                try:
-                    with OPENER.open(req, timeout=10) as r:
-                        GLib.idle_add(self.say, "son : écoute")
-                        while self.alive(g):
-                            b = r.read(1600)
-                            if not b:
-                                break
-                            out.stdin.write(b)
-                            out.stdin.flush()
-                except urllib.error.HTTPError as e:
-                    why = ""
-                    try:
-                        why = json.loads(e.read().decode()).get("erreur", "")
-                    except Exception:  # noqa: BLE001
-                        pass
-                    GLib.idle_add(self.say, "son : " + (why or "HTTP %d" % e.code))
-                    if e.code == 403 or 300 <= e.code < 400:
-                        return
-                    time.sleep(2)
-                except Exception as e:  # noqa: BLE001
-                    if self.alive(g):
-                        GLib.idle_add(self.say, "son : reconnexion (%s)" % type(e).__name__)
-                        time.sleep(2)
-        finally:
-            try:
-                out.kill()
-            except Exception:  # noqa: BLE001
-                pass
-
-    def talk(self, g):
-        try:
-            rec = self._pw("record")
-        except OSError:
-            return
-        try:
-            while self.alive(g):
-                buf = b""
-                while len(buf) < 3200 and self.alive(g):      # 200 ms
-                    b = rec.stdout.read(3200 - len(buf))
-                    if not b:
-                        GLib.idle_add(self.say, "son : écoute seule (micro indisponible)")
-                        return
-                    buf += b
-                if not self.alive(g):
-                    break
-                if self.muted:
-                    buf = bytes(len(buf))
-                r = api("son", {"pcm": base64.b64encode(buf).decode()}, 4)
-                if r.code == 409 and "micro" in r.why():
-                    GLib.idle_add(self.say, "son : écoute seule (%s)" % r.why())
-                    return
-        finally:
-            try:
-                rec.kill()
-            except Exception:  # noqa: BLE001
-                pass
 
 
 # ── the window ───────────────────────────────────────────────────────────────
@@ -348,7 +106,6 @@ class Window(Adw.ApplicationWindow):
         self.recus_vus = -1
         self.avec = ""
         self.running = False
-        self.audio = CallAudio(self.sound_note)
         self.sound = ""
 
         prov = Gtk.CssProvider()
@@ -359,15 +116,88 @@ class Window(Adw.ApplicationWindow):
         self.set_content(self.toast)
         self.outer = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
         self.toast.set_child(self.outer)
+        self.outer.add_named(self.build_noeud(), "noeud")
         self.outer.add_named(self.build_login(), "login")
         self.outer.add_named(self.build_phone(), "phone")
         self.connect("close-request", self.on_close)
         self.show_page()
 
+    # ── the node: c54x.org or the user's own, for the whole phone ────────────
+    def build_noeud(self):
+        tv = Adw.ToolbarView()
+        tv.add_top_bar(Adw.HeaderBar(title_widget=Adw.WindowTitle(title="Téléphone", subtitle="Nœud")))
+        sc = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        clamp = Adw.Clamp(maximum_size=480, margin_top=18, margin_bottom=18, margin_start=12, margin_end=12)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        clamp.set_child(box)
+        sc.set_child(clamp)
+        tv.set_content(sc)
+        box.append(Gtk.Label(label="Par où passe le téléphone ?", css_classes=["title-1"], wrap=True))
+        box.append(Gtk.Label(label="Appels (application Téléphone) et SMS de ce Pi passent par un nœud c54x : "
+                             "c54x.org, ou votre propre nœud. Modifiable ensuite dans le menu.",
+                             wrap=True, css_classes=["dim-label"]))
+        b = Gtk.Button(label="c54x.org", css_classes=["suggested-action", "pill"])
+        b.connect("clicked", lambda *_: self.use_node(""))
+        box.append(b)
+        g = Adw.PreferencesGroup(title="Mon nœud", description="Adresse IP ou nom, port facultatif, http ou https "
+                                 "(ex. 192.168.1.20:8080, http://10.99.0.1:8089, https://noeud.example/web/)")
+        self.e_node = Adw.EntryRow(title="Adresse de mon nœud")
+        self.e_node.connect("entry-activated", lambda *_: self.use_node(self.e_node.get_text()))
+        g.add(self.e_node)
+        box.append(g)
+        b2 = Gtk.Button(label="Utiliser mon nœud", css_classes=["pill"])
+        b2.connect("clicked", lambda *_: self.use_node(self.e_node.get_text()))
+        box.append(b2)
+        self.l_node = Gtk.Label(wrap=True, selectable=True, css_classes=["dim-label"])
+        box.append(self.l_node)
+        return tv
+
+    def ask_node(self):
+        n = nd.current()
+        self.e_node.set_text("" if nd.is_c54x(n) else n.get("url", ""))
+        self.l_node.set_label("Actuellement : " + nom() if n.get("choisi") else "")
+        self.outer.set_visible_child_name("noeud")
+
+    def use_node(self, url):
+        url = (url or "").strip()
+        if url == "" and self.e_node.get_text().strip() and False:
+            return
+        try:
+            nd.normalise(url)
+        except ValueError as e:
+            return self.l_node.set_label(str(e))
+        self.l_node.set_label("Recherche du nœud…" if url else "")
+
+        def done(r):
+            if isinstance(r, Exception):
+                return self.l_node.set_label(str(r))
+            if url and not r.get("joint"):
+                self.l_node.set_label("%s : %s. Vérifiez l'adresse (et le réseau : LAN, WireGuard)." % (r["nom"], r["info"]))
+                return
+            nd.choose(r)
+            if not nd.is_c54x(r) and not r.get("auth"):
+                # osmo-web alone (LAN): does it answer without sign-in?
+                ms = nd.api("ms", None, 8, nd.current())
+                store.set(ouvert=bool(ms.ok))
+            self.reset_phone()
+            self.refresh_login()
+            self.toast.add_toast(Adw.Toast(title="Le téléphone passe par " + nom()))
+            self.show_page()
+        in_thread(lambda: nd.probe(url), done)
+
+    def reset_phone(self):
+        self.ms, self.messages, self.moi, self.appel, self.avec = None, [], "", "", ""
+        self.first, self.recus_vus, self.read_err, self.ms_err = True, -1, "", ""
+        self.l_journal.set_label(store.get("journal", "") or "")
+
     # ── sign-in ──────────────────────────────────────────────────────────────
     def build_login(self):
         tv = Adw.ToolbarView()
-        hb = Adw.HeaderBar(title_widget=Adw.WindowTitle(title="c54x.org", subtitle="Connexion"))
+        self.login_title = Adw.WindowTitle(title="c54x.org", subtitle="Connexion")
+        hb = Adw.HeaderBar(title_widget=self.login_title)
+        bn = Gtk.Button(icon_name="network-server-symbolic", tooltip_text="Changer de nœud")
+        bn.connect("clicked", lambda *_: self.ask_node())
+        hb.pack_start(bn)
         tv.add_top_bar(hb)
         sc = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         clamp = Adw.Clamp(maximum_size=480, margin_top=18, margin_bottom=18, margin_start=12, margin_end=12)
@@ -376,10 +206,10 @@ class Window(Adw.ApplicationWindow):
         sc.set_child(clamp)
         tv.set_content(sc)
 
-        title = Gtk.Label(label="Le téléphone de c54x.org", css_classes=["title-1"], wrap=True)
-        box.append(title)
-        box.append(Gtk.Label(label="Votre mobile sur le banc GSM : appels et SMS. "
-                             "Connectez-vous avec votre compte c54x.org.", wrap=True, css_classes=["dim-label"]))
+        self.l_ltitle = Gtk.Label(label="Le téléphone de c54x.org", css_classes=["title-1"], wrap=True)
+        box.append(self.l_ltitle)
+        self.l_lsub = Gtk.Label(wrap=True, css_classes=["dim-label"])
+        box.append(self.l_lsub)
 
         grp = Adw.PreferencesGroup(title="Se connecter")
         self.e_user = Adw.EntryRow(title="Identifiant ou e-mail")
@@ -402,6 +232,7 @@ class Window(Adw.ApplicationWindow):
         row.append(self.b_github)
         box.append(row)
 
+        self.g_oauth = row
         g2 = Adw.PreferencesGroup(title="Créer un compte / mot de passe oublié",
                                   description="Un identifiant et un mot de passe vous sont envoyés par mail.")
         self.e_mail = Adw.EntryRow(title="Adresse e-mail")
@@ -411,25 +242,49 @@ class Window(Adw.ApplicationWindow):
         b = Gtk.Button(label="Recevoir mon mot de passe", css_classes=["pill"])
         b.connect("clicked", lambda *_: self.signup())
         box.append(b)
+        self.g_signup = (g2, b)
 
-        g3 = Adw.PreferencesGroup(title="Lien de la console",
-                                  description="Connecté sur c54x.org ? Menu « 📱 QR appli » : collez ici le lien "
-                                              "du QR code (c54x://login?jeton=… ou https://c54x.org/app/login?…).")
-        self.e_link = Adw.EntryRow(title="Lien c54x://… ou https://c54x.org/app/login…")
+        self.g_link = g3 = Adw.PreferencesGroup(
+            title="Lien de la console",
+            description="Connecté à la console web ? Menu « 📱 QR appli » : collez ici le lien "
+                        "du QR code (c54x://login?jeton=… ou https://…/app/login?…).")
+        self.e_link = Adw.EntryRow(title="Lien c54x://… ou https://…/app/login…")
         self.e_link.connect("entry-activated", lambda *_: self.handle_uri(self.e_link.get_text().strip()))
         g3.add(self.e_link)
         box.append(g3)
 
         self.l_note = Gtk.Label(wrap=True, selectable=True, css_classes=["dim-label"])
         box.append(self.l_note)
-        in_thread(lambda: auth("api/config"), self.got_config)
         return tv
+
+    def refresh_login(self):
+        """The sign-in of THIS node: c54x.org's (Worker), the same on a node made like it, or a
+        login / password for the reverse proxy of a node (HTTP Basic), or nothing."""
+        n = nd.current()
+        self.login_title.set_title(nom())
+        self.l_ltitle.set_label("Le téléphone de " + nom())
+        has_auth = bool(n.get("auth"))
+        self.l_lsub.set_label("Votre mobile sur le banc GSM : appels et SMS. " +
+                              ("Connectez-vous avec votre compte %s." % nom() if has_auth else
+                               "Ce nœud n'a pas de page de connexion : identifiant et mot de passe de son accès "
+                               "(proxy), ou laissez vide s'il est ouvert sur votre réseau."))
+        self.e_pass.set_title("Mot de passe (reçu par mail)" if nd.is_c54x(n) else "Mot de passe")
+        self.e_user.set_text(store.get("login", "") or "")
+        self.g_link.set_visible(has_auth)
+        for w in (self.g_oauth,) + self.g_signup:
+            w.set_visible(has_auth)
+        if has_auth:
+            in_thread(lambda: auth("api/config"), self.got_config)
 
     def got_config(self, r):
         if isinstance(r, Reply) and r.ok and isinstance(r.json, dict):
-            if not r.json.get("github", True):
-                self.b_github.set_sensitive(False)
-                self.b_github.set_label("GitHub (bientôt)")
+            gh, go = r.json.get("github", True), r.json.get("google", True)
+            self.b_github.set_sensitive(bool(gh))
+            self.b_github.set_label("GitHub" if gh else "GitHub (bientôt)")
+            self.b_google.set_visible(bool(go))
+            self.b_github.set_visible(bool(gh) or nd.is_c54x(nd.current()))
+            for w in self.g_signup:
+                w.set_visible(bool(r.json.get("mail", True)))
 
     def note(self, t):
         self.l_note.set_label(t)
@@ -442,11 +297,14 @@ class Window(Adw.ApplicationWindow):
         self.e_pass.set_text("")
         self.note("")
         self.show_page()
-        self.toast.add_toast(Adw.Toast(title="Connecté à c54x.org"))
+        self.toast.add_toast(Adw.Toast(title="Connecté à " + nom()))
         return True
 
     def login(self):
         u, p = self.e_user.get_text().strip(), self.e_pass.get_text()
+        n = nd.current()
+        if not n.get("auth"):
+            return self.login_basic(u, p)
         if not u or not p:
             return self.note("Il faut l'identifiant et le mot de passe (reçus par mail).")
         self.note("Connexion…")
@@ -456,9 +314,36 @@ class Window(Adw.ApplicationWindow):
                 return
             code = r.code if isinstance(r, Reply) else -1
             self.note({401: "Identifiant ou mot de passe incorrect.", 429: "Trop d'essais : attendez un quart d'heure.",
-                       -1: "c54x.org ne répond pas : vérifiez la connexion Internet."}
+                       -1: "%s ne répond pas : vérifiez la connexion." % nom()}
                       .get(code, "La connexion a échoué (%s)." % code))
         in_thread(lambda: auth("api/login", {"user": u, "password": p}), done)
+
+    def login_basic(self, u, p):
+        """A node without the sign-in of c54x.org: its reverse proxy's login (HTTP Basic), or none."""
+        n = nd.current()
+        b = nd.basic(u, p) if u else None
+        self.note("Connexion à %s…" % nom())
+
+        def done(r):
+            if isinstance(r, Reply) and r.ok:
+                store.set(basic=b, login=u or None, ouvert=not b)
+                self.e_pass.set_text("")
+                self.note("")
+                self.toast.add_toast(Adw.Toast(title="Connecté à " + nom()))
+                return self.show_page()
+            code = r.code if isinstance(r, Reply) else -1
+            self.note({401: "Identifiant ou mot de passe refusé par le nœud.",
+                       -1: "%s ne répond pas : vérifiez l'adresse et le réseau." % nom()}
+                      .get(code, "Le nœud répond %s sur %sms." % (code, n["api"])))
+
+        def ask():
+            saved = store.get("basic")
+            store.of()["basic"] = b
+            try:
+                return api("ms", None, 8)
+            finally:
+                store.of()["basic"] = saved
+        in_thread(ask, done)
 
     def signup(self):
         e = self.e_mail.get_text().strip().lower()
@@ -476,7 +361,7 @@ class Window(Adw.ApplicationWindow):
             self.note({400: "Cette adresse n'est pas acceptée.", 429: "Trop de mails demandés : réessayez dans un quart d'heure.",
                        502: "Le mail n'a pas pu partir. Réessayez plus tard, ou utilisez Google.",
                        503: "L'inscription par mail ouvre très bientôt : en attendant, Google ou GitHub.",
-                       -1: "c54x.org ne répond pas : vérifiez la connexion Internet."}
+                       -1: nom() + " ne répond pas : vérifiez la connexion Internet."}
                       .get(code, "L'inscription a échoué (%s)." % code))
         in_thread(lambda: auth("api/signup", {"email": e}), done)
 
@@ -484,7 +369,7 @@ class Window(Adw.ApplicationWindow):
         v = base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode()
         ch = base64.urlsafe_b64encode(hashlib.sha256(v.encode()).digest()).rstrip(b"=").decode()
         store.set(verifier=v, verifier_at=time.time())
-        Gtk.UriLauncher.new("%sapp?provider=%s&challenge=%s" % (AUTH, provider, ch)).launch(self, None, None)
+        Gtk.UriLauncher.new("%sapp?provider=%s&challenge=%s" % (nd.current()["auth"], provider, ch)).launch(self, None, None)
         self.note("Connexion %s dans le navigateur… elle revient ici d'elle-même (lien c54x://)."
                   % ("Google" if provider == "google" else "GitHub"))
 
@@ -494,8 +379,22 @@ class Window(Adw.ApplicationWindow):
             return
         u = urllib.parse.urlparse(uri)
         q = urllib.parse.parse_qs(u.query)
+        if u.scheme in ("sms", "smsto"):                  # sms:NUMBER[?body=TEXT]: the SMS of the node
+            num = urllib.parse.unquote(u.path or u.netloc).split(",")[0]
+            self.stack.set_visible_child_name("msgs")
+            self.open_conv(num)
+            if q.get("body"):
+                self.e_text.set_text(q["body"][0])
+            return
+        if u.scheme == "tel":                             # tel:NUMBER: the keypad
+            self.stack.set_visible_child_name("calls")
+            self.e_number.set_text("".join(c for c in urllib.parse.unquote(u.path) if c in "0123456789+*#"))
+            return
+        n = nd.current()
+        node_host = urllib.parse.urlparse(n.get("url") or "").netloc
         is_login = (u.scheme == "c54x" and u.netloc == "login") or \
-                   (u.scheme == "https" and u.netloc == "c54x.org" and u.path.startswith("/app/login"))
+                   (u.scheme in ("http", "https") and u.netloc in ("c54x.org", node_host)
+                    and "/app/login" in u.path)
         if is_login and q.get("jeton"):
             j = q["jeton"][0].strip()
             self.note("Connexion à c54x.org…")
@@ -505,7 +404,7 @@ class Window(Adw.ApplicationWindow):
                     return
                 code = r.code if isinstance(r, Reply) else -1
                 self.note({400: "Ce lien a expiré ou a déjà servi : affichez-en un nouveau dans la console (il vaut 2 minutes).",
-                           -1: "c54x.org ne répond pas."}.get(code, "La connexion a échoué (%s)." % code))
+                           -1: "%s ne répond pas." % nom()}.get(code, "La connexion a échoué (%s)." % code))
             in_thread(lambda: auth("api/jeton", {"jeton": j}), done)
         elif u.scheme == "c54x" and u.netloc == "auth" and q.get("code"):
             v = store.get("verifier")
@@ -519,23 +418,23 @@ class Window(Adw.ApplicationWindow):
             def done(r):
                 if isinstance(r, Reply) and r.code == 200 and isinstance(r.json, dict) and r.json.get("ok") and self.saved(r.json):
                     return
-                self.note("c54x.org ne répond pas." if not isinstance(r, Reply) or r.code == -1 else "Connexion expirée : recommencez.")
+                self.note(nom() + " ne répond pas." if not isinstance(r, Reply) or r.code == -1 else "Connexion expirée : recommencez.")
             in_thread(lambda: auth("api/exchange", {"code": code, "verifier": v}), done)
         elif is_login and q.get("u"):
             self.e_user.set_text(q["u"][0].strip()[:254])
             self.e_pass.grab_focus()
             self.note("Identifiant : %s — saisissez le mot de passe reçu par mail." % q["u"][0].strip())
         else:
-            self.note("Ce lien n'est pas celui de c54x.org.")
+            self.note("Ce lien n'est pas celui de %s." % nom())
         self.e_link.set_text("")
 
     def sign_out(self):
         v = store.session()
-        self.audio.stop()
-        store.set(g_s2=None)
-        if v:
+        a = nd.current().get("auth")
+        store.set(g_s2=None, basic=None, ouvert=None)
+        if v and a:
             def out():
-                req = urllib.request.Request(AUTH + "signout", headers={"User-Agent": UA, "Cookie": "g_s2=" + v})
+                req = urllib.request.Request(a + "signout", headers={"User-Agent": UA, "Cookie": "g_s2=" + v})
                 try:
                     OPENER.open(req, timeout=8)
                 except Exception:  # noqa: BLE001
@@ -553,7 +452,8 @@ class Window(Adw.ApplicationWindow):
         sw = Adw.ViewSwitcher(stack=self.stack, policy=Adw.ViewSwitcherPolicy.WIDE)
         hb.set_title_widget(sw)
         menu = Gio.Menu()
-        menu.append("Ouvrir c54x.org", "app.site")
+        menu.append("Nœud…", "app.noeud")
+        menu.append("Ouvrir la console web", "app.site")
         menu.append("Effacer les conversations", "app.wipe")
         menu.append("Se déconnecter", "app.signout")
         menu.append("À propos", "app.about")
@@ -588,7 +488,9 @@ class Window(Adw.ApplicationWindow):
         self.b_hang = Gtk.Button(label="Raccrocher", css_classes=["destructive-action", "pill"])
         self.b_hang.connect("clicked", lambda *_: self.hangup())
         self.b_mute = Gtk.ToggleButton(label="Muet", css_classes=["pill"])
-        self.b_mute.connect("toggled", lambda b: setattr(self.audio, "muted", b.get_active()))
+        self.b_mute.connect("toggled", lambda b: subprocess.run(
+            ["pactl", "set-source-mute", "@DEFAULT_SOURCE@", "1" if b.get_active() else "0"],
+            stderr=subprocess.DEVNULL, check=False))
         for w in (self.b_answer, self.b_hang, self.b_mute):
             crow.append(w)
         self.callbox.append(self.l_call)
@@ -673,7 +575,11 @@ class Window(Adw.ApplicationWindow):
         return tv
 
     def show_page(self):
-        if store.session():
+        n = nd.current()
+        if not n.get("choisi"):
+            return self.ask_node()
+        self.refresh_login()
+        if store.signed_in():
             self.outer.set_visible_child_name("phone")
             self.draw()
             self.start()
@@ -690,7 +596,8 @@ class Window(Adw.ApplicationWindow):
     def poll(self):
         ms_at = 0.0
         while self.running:
-            if store.session():
+            store.reload_if_changed()
+            if store.signed_in():
                 r = api("sms", None, 8)
                 GLib.idle_add(self.got_sms, r)
                 now = time.monotonic()
@@ -708,8 +615,8 @@ class Window(Adw.ApplicationWindow):
         if isinstance(r, Reply) and r.ok and isinstance(r.json, dict):
             self.ms, self.read_err = r.json, ""
         elif isinstance(r, Reply):
-            self.read_err = r.why()
-            if r.sign_in and not store.session():
+            self.read_err = r.why(nom())
+            if r.sign_in and not store.signed_in():
                 self.show_page()
         self.draw_head()
         return False
@@ -717,7 +624,7 @@ class Window(Adw.ApplicationWindow):
     def got_sms(self, r):
         d = r.json if isinstance(r, Reply) and r.ok else None
         if not isinstance(d, dict) or "messages" not in d:
-            self.read_err = r.why() if isinstance(r, Reply) else "c54x.org injoignable"
+            self.read_err = r.why(nom()) if isinstance(r, Reply) else nom() + " injoignable"
             self.draw_head()
             return False
         m = d.get("messages") or []
@@ -726,11 +633,6 @@ class Window(Adw.ApplicationWindow):
             self.read_err = ""
             self.draw_head()
         recus = [o for o in m if o.get("sens") == "recu"]
-        if not self.first and 0 <= self.recus_vus < len(recus):
-            for o in recus[self.recus_vus:]:
-                lu = (self.is_active() and self.stack.get_visible_child_name() == "msgs" and self.avec == o.get("num"))
-                if not lu:
-                    self.notify("sms", "SMS de %s" % o.get("num", "?"), o.get("texte", ""))
         lus = store.get("lus")
         if self.first and lus is None:              # first run: what is there counts as read
             lus = {}
@@ -752,13 +654,8 @@ class Window(Adw.ApplicationWindow):
         if e == self.appel:
             return self.draw_call()
         was, self.appel = self.appel, e
-        if e in INCOMING:
+        if e in INCOMING:                       # GNOME Calls rings (c54x-modem): here, the journal
             self.journal("Appel entrant")
-            self.notify("call", "Appel entrant", "sur %s" % self.who(), urgent=True)
-            self.stack.set_visible_child_name("calls")
-            self.present()
-        else:
-            self.app.withdraw_notification("call")
         if e == "ACTIVE":
             self.appel_debut = time.monotonic()
             self.journal("En communication" + (" avec " + self.appel_vers if self.appel_vers else ""))
@@ -768,10 +665,6 @@ class Window(Adw.ApplicationWindow):
             elif was in INCOMING:
                 self.journal("Appel manqué ou refusé")
             self.appel_vers, self.appel_debut = "", 0.0
-        if e and e not in INCOMING:
-            self.audio.start()
-        elif not e:
-            self.audio.stop()
         self.draw_call()
 
     def dur(self):
@@ -790,13 +683,6 @@ class Window(Adw.ApplicationWindow):
         self.sound = t
         self.l_sound.set_label(t)
         return False
-
-    def notify(self, nid, title, body, urgent=False):
-        n = Gio.Notification.new(title)
-        n.set_body(body)
-        n.set_priority(Gio.NotificationPriority.URGENT if urgent else Gio.NotificationPriority.NORMAL)
-        n.set_default_action("app.activate")
-        self.app.send_notification(nid if nid == "call" else None, n)
 
     # ── the mobile ───────────────────────────────────────────────────────────
     def miens(self):
@@ -901,7 +787,6 @@ class Window(Adw.ApplicationWindow):
             return self.say("Lancez d'abord votre mobile (bouton en haut)")
         self.appel_vers = v
         self.journal("Appel vers " + v)
-        self.audio.start()                      # the ringing tone and the network's answer are heard too
         self.say("Appel de %s…" % v)
         self.draw_call()
 
@@ -909,22 +794,15 @@ class Window(Adw.ApplicationWindow):
             if err:
                 self.journal("Appel refusé : " + err)
                 self.appel_vers = ""
-                if not self.appel:
-                    self.audio.stop()
                 self.draw_call()
         self.call_api({"action": "appeler", "vers": v}, done)
 
     def answer(self):
-        self.app.withdraw_notification("call")
-        self.audio.start()
         self.call_api({"action": "decrocher"})
 
     def hangup(self):
-        self.app.withdraw_notification("call")
-
         def done(_e):
             if not self.appel:
-                self.audio.stop()
                 self.appel_vers = ""
                 self.draw_call()
         self.call_api({"action": "raccrocher"}, done)
@@ -1108,7 +986,6 @@ class Window(Adw.ApplicationWindow):
 
     def on_close(self, *_):
         self.running = False
-        self.audio.stop()
         return False
 
 
@@ -1116,7 +993,9 @@ class App(Adw.Application):
     def __init__(self):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_OPEN)
         self.win = None
-        for name, fn in (("site", lambda *_: Gtk.UriLauncher.new(SITE + "/").launch(self.win, None, None)),
+        for name, fn in (("site", lambda *_: Gtk.UriLauncher.new(
+                              (SITE if nd.is_c54x(nd.current()) else nd.current()["api"][:-4]) + "/").launch(self.win, None, None)),
+                         ("noeud", lambda *_: self.win and self.win.ask_node()),
                          ("wipe", lambda *_: self.win and self.win.wipe()),
                          ("signout", lambda *_: self.win and self.win.sign_out()),
                          ("about", lambda *_: self.about()),
@@ -1137,7 +1016,7 @@ class App(Adw.Application):
 
     def about(self):
         Adw.AboutDialog(application_name="Téléphone c54x", application_icon=APP_ID, version=VERSION,
-                        website=SITE, comments="Appels et SMS de votre mobile sur le banc c54x.org",
+                        website=SITE, comments="Appels et SMS de votre mobile sur le banc, par " + nom(),
                         license_type=Gtk.License.MIT_X11).present(self.win)
 
 

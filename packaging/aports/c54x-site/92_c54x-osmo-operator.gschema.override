@@ -1,0 +1,60 @@
+# c54x-site : l'interface du telephone pmOS d'osmo-operator (image de reference
+# qemu-amd64.img.zst de la release pmos-image : Phosh, ses reglages releves
+# le 2026-12-18) en reglages par defaut du Pi : theme sombre, fond Adwaita,
+# clavier a l'ecran, pas de mise en veille, applis adaptees, phoc maximise,
+# localisation coupee, retours haptiques/son complets, Calls sur l'origine
+# par defaut. Apres 10_pmOS-wallpaper (fond pmOS), donc prioritaire.
+[org.gnome.desktop.background]
+picture-options='zoom'
+picture-uri='file:///usr/share/backgrounds/gnome/adwaita-l.jxl'
+picture-uri-dark='file:///usr/share/backgrounds/gnome/adwaita-d.jxl'
+primary-color='#3071AE'
+secondary-color='#000000'
+color-shading-type='solid'
+
+[org.gnome.desktop.background:Phosh]
+picture-options='zoom'
+picture-uri='file:///usr/share/backgrounds/gnome/adwaita-l.jxl'
+picture-uri-dark='file:///usr/share/backgrounds/gnome/adwaita-d.jxl'
+
+[org.gnome.desktop.screensaver]
+picture-options='zoom'
+picture-uri='file:///usr/share/backgrounds/gnome/adwaita-l.jxl'
+primary-color='#3071AE'
+secondary-color='#000000'
+color-shading-type='solid'
+
+[org.gnome.desktop.screensaver:Phosh]
+picture-options='zoom'
+picture-uri='file:///usr/share/backgrounds/gnome/adwaita-l.jxl'
+
+[org.gnome.desktop.interface]
+color-scheme='prefer-dark'
+gtk-theme='Adwaita'
+icon-theme='Adwaita'
+show-battery-percentage=false
+
+[org.gnome.desktop.a11y.applications]
+screen-keyboard-enabled=true
+
+[org.gnome.desktop.session]
+idle-delay=uint32 0
+
+[org.gnome.system.location]
+enabled=false
+
+[org.gnome.Calls]
+auto-use-default-origins=true
+
+[org.sigxcpu.feedbackd]
+profile='full'
+
+[sm.puri.phoc]
+auto-maximize=true
+
+[sm.puri.phosh]
+app-filter-mode=['adaptive']
+shell-layout='device'
+
+[mobi.phosh.osk]
+osk-features=['key-indicator']

@@ -1,12 +1,12 @@
 # Le telephone de c54x.org (depot github.com/bbaranoff/pmos, apps/c54x-tel) :
-# le mobile GSM emule de l'abonne, pilote par l'API de la console (osmo-web),
-# comme le premier ecran (Telephone / SMS) de l'appli Android 0.21+.
-# Les sources (c54x-tel.py, .desktop, .svg) sont copiees ici depuis
-# apps/c54x-tel par tools/osmo-pmos-rpi.sh.
+# le mobile GSM emule de l'abonne, pilote par l'API de la console (osmo-web)
+# du noeud choisi (c54x.org ou le sien) : c54x-tel (noeud, connexion, SMS) et
+# c54x-modem (le « modem » oFono de GNOME Calls par ce noeud, et le son).
+# Les sources sont copiees ici depuis apps/c54x-tel par tools/osmo-pmos-rpi.sh.
 pkgname=c54x-tel
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=0
-pkgdesc="c54x.org : telephone et SMS (GTK4/libadwaita)"
+pkgdesc="c54x.org : le telephone de Phosh par le noeud c54x (Calls, SMS)"
 url="https://c54x.org"
 arch="noarch"
 license="MIT"
@@ -18,19 +18,36 @@ depends="
 	libadwaita
 	pulseaudio-utils
 	xdg-utils
+	calls
 	"
 source="
 	c54x-tel.py
+	c54x-modem.py
+	c54x_noeud.py
 	org.c54x.Tel.desktop
 	org.c54x.Tel.svg
+	org.c54x.Modem.desktop
+	org.c54x.Modem.conf
+	91_c54x-tel.gschema.override
+	phosh-mimeapps.list
 	"
 
 package() {
 	install -Dm755 "$srcdir"/c54x-tel.py "$pkgdir"/usr/bin/c54x-tel
+	install -Dm755 "$srcdir"/c54x-modem.py "$pkgdir"/usr/bin/c54x-modem
+	install -Dm644 "$srcdir"/c54x_noeud.py "$pkgdir"/usr/share/c54x-tel/c54x_noeud.py
 	install -Dm644 "$srcdir"/org.c54x.Tel.desktop \
 		"$pkgdir"/usr/share/applications/org.c54x.Tel.desktop
 	install -Dm644 "$srcdir"/org.c54x.Tel.svg \
 		"$pkgdir"/usr/share/icons/hicolor/scalable/apps/org.c54x.Tel.svg
+	install -Dm644 "$srcdir"/org.c54x.Modem.desktop \
+		"$pkgdir"/etc/xdg/autostart/org.c54x.Modem.desktop
+	install -Dm644 "$srcdir"/org.c54x.Modem.conf \
+		"$pkgdir"/usr/share/dbus-1/system.d/org.c54x.Modem.conf
+	install -Dm644 "$srcdir"/91_c54x-tel.gschema.override \
+		"$pkgdir"/usr/share/glib-2.0/schemas/91_c54x-tel.gschema.override
+	install -Dm644 "$srcdir"/phosh-mimeapps.list \
+		"$pkgdir"/etc/xdg/phosh-mimeapps.list
 }
 
 # filled by tools/osmo-pmos-rpi.sh (pmbootstrap checksum) in its pmaports copy

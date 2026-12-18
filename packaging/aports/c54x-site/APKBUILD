@@ -1,18 +1,28 @@
 # Le site c54x.org dans le telephone (depot github.com/bbaranoff/pmos) :
-# un lanceur (navigateur par defaut) et les favoris de Phosh.
+# un lanceur (navigateur par defaut) et les favoris de Phosh ; l'interface du
+# telephone pmOS d'osmo-operator (reglages et applis de l'image de reference
+# qemu-amd64.img.zst : 92_c54x-osmo-operator.gschema.override, depends).
 pkgname=c54x-site
 pkgver=1
-pkgrel=0
-pkgdesc="c54x.org : lanceur et favoris Phosh"
+pkgrel=1
+pkgdesc="c54x.org : lanceur, favoris et interface Phosh d'osmo-operator"
 url="https://c54x.org"
 arch="noarch"
 license="MIT"
 options="!check"
-depends="xdg-utils"
+depends="
+	xdg-utils
+	pipewire-alsa
+	nano
+	vvmd
+	vvmplayer
+	lpa-gtk
+	"
 source="
 	org.c54x.Site.desktop
 	org.c54x.Site.svg
 	90_c54x.gschema.override
+	92_c54x-osmo-operator.gschema.override
 	"
 
 package() {
@@ -22,6 +32,8 @@ package() {
 		"$pkgdir"/usr/share/icons/hicolor/scalable/apps/org.c54x.Site.svg
 	install -Dm644 "$srcdir"/90_c54x.gschema.override \
 		"$pkgdir"/usr/share/glib-2.0/schemas/90_c54x.gschema.override
+	install -Dm644 "$srcdir"/92_c54x-osmo-operator.gschema.override \
+		"$pkgdir"/usr/share/glib-2.0/schemas/92_c54x-osmo-operator.gschema.override
 }
 
 # filled by tools/osmo-pmos-rpi.sh (pmbootstrap checksum) in its pmaports copy

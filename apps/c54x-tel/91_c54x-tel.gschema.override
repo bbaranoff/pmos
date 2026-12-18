@@ -1,0 +1,5 @@
+# c54x-tel : GNOME Calls appelle par le noeud c54x (c54x-modem, vu comme un
+# modem oFono). mm reste pour un modem a voix de ModemManager (la cle E3372h
+# n'en a pas). Pas de SIP vers c54x.org.
+[org.gnome.Calls]
+autoload-plugins=['ofono', 'mm']

@@ -12,7 +12,8 @@
 #            config-stable.aarch64 + what the config of the GitHub release
 #            « pmos-image » of bbaranoff/osmo-operator (the bench phone's kernel,
 #            x86_64) changes in config-stable.x86_64 (PPP...) + the E3372h
-#            options (configs/pmos/rpi4-kernel-e3372h.config), merged by
+#            options (configs/pmos/rpi4-kernel-e3372h.config) + the 3.5" SPI TFT
+#            (configs/pmos/rpi4-kernel-tft35.config: ILI9486, ADS7846), merged by
 #            tools/osmo-pmos-kconfig.py. Same pkgver/pkgrel as the repository:
 #            the local apk is checked for ppp_async.ko / huawei_cdc_ncm.ko.
 #   packages osmo-e3372h (usb_modeswitch rule, modules, ModemManager),
@@ -162,13 +163,22 @@ ok "config du release : $(basename "$_apk") (noyau $_rver ; pmaports : $_pver)"
 [ "$_rver" = "$_pver" ] || warn "le noyau du release ($_rver) n est pas celui de pmaports ($_pver) : ses options sont reportees quand meme"
 git -C "$PMAPORTS" checkout -q -- device/main/linux-postmarketos-stable
 python3 "$REPO/tools/osmo-pmos-kconfig.py" "$RCFG" "$KDIR/config-stable.x86_64" "$KCFG" \
-    "$REPO/configs/pmos/rpi4-kernel-e3372h.config" 2> "$OUT/rpi4-kernel-options.txt" \
+    "$REPO/configs/pmos/rpi4-kernel-e3372h.config" "$REPO/configs/pmos/rpi4-kernel-tft35.config" \
+    2> "$OUT/rpi4-kernel-options.txt" \
     || die "fusion de la config impossible"
 sed 's/^/    /' "$OUT/rpi4-kernel-options.txt"
 somme="$(sha512sum "$KCFG" | cut -d' ' -f1)"
 sed -i "s/^[0-9a-f]\{128\}  config-stable.aarch64\$/$somme  config-stable.aarch64/" "$KDIR/APKBUILD"
 grep -q "^$somme  config-stable.aarch64\$" "$KDIR/APKBUILD" || die "sha512 de config-stable.aarch64 non mis a jour"
-ok "config-stable.aarch64 : options du release + E3372h (rapport : $OUT/rpi4-kernel-options.txt)"
+ok "config-stable.aarch64 : options du release + E3372h + TFT (rapport : $OUT/rpi4-kernel-options.txt)"
+# OUR kernel gets its own release number (r100 + the repository's), so that apk
+# tells it from the repository's build of the same version: a Pi installed
+# with an older image upgrades to it (tools/rpi-install.sh), and the mirror's
+# r0 never replaces it.
+KREL="${OSMO_RPI_KREL:-100}"
+_rrel="$(sed -n 's/^pkgrel=//p' "$KDIR/APKBUILD")"
+sed -i "s/^pkgrel=.*/pkgrel=$((KREL + _rrel))/" "$KDIR/APKBUILD"
+ok "noyau : linux-postmarketos-stable-$(sed -n 's/^pkgver=//p' "$KDIR/APKBUILD")-r$((KREL + _rrel)) (le notre)"
 
 # ── our packages into pmaports ──────────────────────────────────────────────
 for p in $OURS; do
@@ -190,7 +200,8 @@ ok "sommes sha512 des paquets"
 # file dates.
 STAMP="$WORK/osmo-rpi4-kernel.config.sha512"
 _kapk() { ls -t "$WORK/packages/$PMOS_BRANCH/aarch64"/linux-postmarketos-stable-[0-9]*.apk 2>/dev/null | head -1; }
-_kok() { local l; l="$(tar tzf "$1" 2>/dev/null)"; grep -q 'ppp_async\.ko' <<<"$l" && grep -q 'huawei_cdc_ncm\.ko' <<<"$l"; }
+_kok() { local l; l="$(tar tzf "$1" 2>/dev/null)"; grep -q 'ppp_async\.ko' <<<"$l" && grep -q 'huawei_cdc_ncm\.ko' <<<"$l" \
+    && grep -q 'ili9486\.ko' <<<"$l" && grep -q 'ads7846\.ko' <<<"$l"; }
 apk="$(_kapk)"
 if [ "$REBUILD" = 0 ] && [ -n "$apk" ] && [ "$(cat "$STAMP" 2>/dev/null)" = "$somme" ] && _kok "$apk"; then
     ok "noyau deja construit sur cette config : $apk"
@@ -201,14 +212,28 @@ else
     apk="$(_kapk)"; [ -n "$apk" ] || die "aucun apk du noyau"
     echo "$somme" > "$STAMP"
 fi
-_kok "$apk" && ok "noyau : $(basename "$apk") a ppp_async.ko et huawei_cdc_ncm.ko" \
-    || die "$apk n a pas les modules PPP / E3372h : la config n a pas ete prise"
+_kok "$apk" && ok "noyau : $(basename "$apk") a ppp_async, huawei_cdc_ncm, ili9486 et ads7846" \
+    || die "$apk n a pas les modules PPP / E3372h / TFT : la config n a pas ete prise"
 
 say "build des paquets : $OURS"
 for p in $OURS; do
     pmb -y build --arch aarch64 --force "$p" || die "build de $p echoue - $WORK/log.txt"
 done
 ok "paquets construits"
+# THE PACKAGES FOR A PI ALREADY RUNNING an older image: rpi4-apks.tar (the last
+# build of each of our packages + the public key they are signed with), which
+# tools/rpi-install.sh downloads from the release and installs.
+_pk="$WORK/packages/$PMOS_BRANCH/aarch64"
+_tmp="$(mktemp -d)"
+for p in linux-postmarketos-stable device-osmo-rpi4 device-osmo-rpi4-nonfree-firmware $OURS; do
+    f="$(ls -t "$_pk/$p"-[0-9]*.apk 2>/dev/null | head -1)"
+    [ -n "$f" ] && cp -f "$f" "$_tmp/"
+done
+cp -f "$WORK"/config_abuild/*.rsa.pub "$_tmp/" 2>/dev/null
+( cd "$_tmp" && sha256sum *.apk *.rsa.pub > SHA256SUMS && tar cf "$OUT/rpi4-apks.tar" * ) || die "rpi4-apks.tar"
+rm -r "$_tmp"
+( cd "$OUT" && sha256sum rpi4-apks.tar > rpi4-apks.tar.sha256 )
+ok "paquets pour un Pi deja installe : $OUT/rpi4-apks.tar ($(tar tf "$OUT/rpi4-apks.tar" | grep -c '\.apk$') apk)"
 [ "$INSTALL" = 1 ] || { ok "fini (--no-install)"; exit 0; }
 
 # ── the image ───────────────────────────────────────────────────────────────

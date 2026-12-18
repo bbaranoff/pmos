@@ -1,0 +1,6 @@
+# c54x-tel : les liens sms: vont aux SMS du noeud c54x ; tel: reste a GNOME
+# Calls, qui appelle par le noeud (c54x-modem).
+[Default Applications]
+x-scheme-handler/sms=org.c54x.Tel.desktop
+x-scheme-handler/smsto=org.c54x.Tel.desktop
+x-scheme-handler/tel=org.gnome.Calls.desktop

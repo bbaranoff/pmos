@@ -1,13 +1,13 @@
 [Desktop Entry]
 Type=Application
 Name=Téléphone c54x
-GenericName=Téléphone et SMS de c54x.org
-Comment=Appels et SMS de votre mobile sur le banc c54x.org
+GenericName=Nœud, SMS et mobile du banc c54x
+Comment=Le nœud du téléphone (c54x.org ou le vôtre), les SMS et votre mobile sur le banc
 Exec=c54x-tel %u
 Icon=org.c54x.Tel
 Terminal=false
 Categories=Network;Telephony;GTK;
-Keywords=c54x;telephone;sms;gsm;appel;
-MimeType=x-scheme-handler/c54x;
+Keywords=c54x;telephone;sms;gsm;appel;noeud;
+MimeType=x-scheme-handler/c54x;x-scheme-handler/sms;x-scheme-handler/smsto;
 StartupNotify=true
 X-Purism-FormFactor=Workstation;Mobile;
