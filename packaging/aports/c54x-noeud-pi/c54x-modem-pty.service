@@ -1,0 +1,20 @@
+[Unit]
+Description=c54x : le modem du banc sur /dev/ttyp0, pour ModemManager (Phosh, GNOME Calls)
+# Le pont pty BSD (CONFIG_LEGACY_PTYS) <-> osmo-phonesim-banc ; il annonce
+# ttyp0 a udev une fois pret (/run/c54x/modem-pty, 60-c54x-modem.rules) et le
+# retire a l'arret. Tant qu'il tourne, c54x-modem (c54x-tel) s'efface.
+BindsTo=c54x-modem-banc.service
+After=c54x-modem-banc.service ModemManager.service systemd-udevd.service
+PartOf=c54x-noeud.service
+
+[Service]
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /usr/bin/c54x-modem-pty
+# filet si le pont meurt sans nettoyer (SIGKILL)
+ExecStopPost=/bin/rm -f /run/c54x/modem-pty
+ExecStopPost=-/usr/bin/udevadm trigger --action=remove /sys/class/tty/ttyp0
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=c54x-noeud.service

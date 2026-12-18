@@ -1,0 +1,19 @@
+[Unit]
+Description=c54x : le modem AT du banc (osmo-phonesim-banc, le mobile du noeud du Pi)
+# Comme dans la VM pmOS d'osmo-operator : le modem que ModemManager voit est le
+# mobile osmocom-bb du banc (VTY 4247), joue en 27.007 par osmo-phonesim-banc.
+# Il vit et meurt avec le noeud. Les appels passent par l'AMI d'Asterisk.
+After=c54x-noeud.service
+PartOf=c54x-noeud.service
+
+[Service]
+Environment=PYTHONUNBUFFERED=1
+Environment=OSMO_PHONESIM_HOST=127.0.0.1 OSMO_PHONESIM_PORT=12345
+Environment=OSMO_MOB_VTY_PORT=4247 OSMO_VM_READY_PORT=0 OSMO_LTE=0
+Environment=OSMO_AT_LOG_OFONO=/var/log/c54x-modem-at.log
+ExecStart=/usr/bin/python3 /usr/libexec/c54x/osmo-phonesim-banc.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=c54x-noeud.service

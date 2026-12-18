@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+# c54x-modem-pty - le modem AT du banc sur une VRAIE tty, pour ModemManager.
+#
+# Dans la VM pmOS d'osmo-operator, QEMU donne le modem du banc
+# (osmo-phonesim-banc.py) a ModemManager sur un port serie PCI (/dev/ttyS1).
+# Sur le Pi il n'y a pas de VM : le noeud tourne sur la machine elle-meme.
+# Il faut une tty que udev connait (sinon MM ne la sonde pas) : les ptys
+# Unix98 (/dev/pts/N) n'ont pas de noeud sysfs, mais les ptys BSD
+# (CONFIG_LEGACY_PTYS=y, deja dans le noyau du Pi) si : /dev/ttyp0 est dans
+# /sys/class/tty, udev l'etiquette (60-c54x-modem.rules) et MM la sonde.
+#
+#   ModemManager <-> /dev/ttyp0  ==  /dev/ptyp0 (ce programme) <-> TCP 12345
+#                                                 osmo-phonesim-banc.py (VTY du banc)
+#
+# Le maitre reste ouvert en permanence : ferme, l'esclave ne s'ouvre plus
+# (EIO). Quand MM ferme l'esclave, lire le maitre donne EIO : on attend.
+#
+# L'ORDRE COMPTE. Si MM sonde ttyp0 avant que le maitre soit ouvert, l'ouverture
+# echoue (EIO) et MM classe le peripherique « non supporte » jusqu'a son
+# redemarrage. La regle udev n'etiquette donc ttyp0 que si MARQUE existe :
+# on ouvre le maitre, on joint le modem du banc, PUIS on pose MARQUE et on
+# rejoue l'evenement « add » de ttyp0. A l'arret, MARQUE part et un « remove »
+# retire le modem de MM ; c54x-modem (le modem oFono de c54x-tel) lit la meme
+# MARQUE pour s'effacer devant ce vrai modem dans GNOME Calls.
+import errno
+import os
+import select
+import signal
+import socket
+import subprocess
+import sys
+import time
+
+MAITRE = os.environ.get("C54X_MODEM_PTY", "/dev/ptyp0")
+DEST = os.environ.get("C54X_MODEM_AT", "127.0.0.1:12345")
+MARQUE = os.environ.get("C54X_MODEM_MARQUE", "/run/c54x/modem-pty")
+SYS = "/sys/class/tty/" + os.path.basename(MAITRE).replace("pty", "tty", 1)
+
+
+def udev(action):
+    subprocess.call(["udevadm", "trigger", "--action=" + action, SYS])
+    subprocess.call(["udevadm", "settle", "-t", "5"])
+
+
+def annoncer():
+    os.makedirs(os.path.dirname(MARQUE), exist_ok=True)
+    open(MARQUE, "w").close()
+    udev("add")
+    log("ModemManager prevenu :", SYS)
+
+
+def retirer(*_):
+    if os.path.exists(MARQUE):
+        os.unlink(MARQUE)
+        udev("remove")
+        log("modem retire de ModemManager")
+    sys.exit(0)
+
+
+def log(*a):
+    print("[c54x-modem-pty]", *a, flush=True)
+
+
+def connecte():
+    h, _, p = DEST.rpartition(":")
+    dit = False
+    while True:
+        try:
+            s = socket.create_connection((h or "127.0.0.1", int(p)), timeout=10)
+            s.settimeout(None)
+            log("modem du banc joint sur", DEST)
+            return s
+        except OSError as e:
+            if not dit:
+                log("modem du banc absent sur %s (%s), on reessaie" % (DEST, e))
+                dit = True
+            time.sleep(3)
+
+
+def main():
+    # Un arret brutal (SIGKILL) laisse MARQUE et l'etiquette de ttyp0 : MM
+    # aurait deja sonde un esclave muet et l'aurait ecarte. On repart propre.
+    if os.path.exists(MARQUE):
+        os.unlink(MARQUE)
+    udev("remove")
+    m = os.open(MAITRE, os.O_RDWR | os.O_NOCTTY)
+    log("maitre", MAITRE, "ouvert ; esclave", MAITRE.replace("/pty", "/tty"))
+    s = connecte()
+    annoncer()
+    while True:
+        try:
+            r, _, _ = select.select([m, s], [], [], 1.0)
+        except InterruptedError:
+            continue
+        if s in r:
+            d = s.recv(4096)
+            if not d:
+                log("modem du banc perdu")
+                s.close()
+                s = connecte()
+                continue
+            try:
+                os.write(m, d)
+            except OSError as e:
+                if e.errno != errno.EIO:
+                    raise
+                # personne sur l'esclave : la reponse se perd, comme sur un fil
+        if m in r:
+            try:
+                d = os.read(m, 4096)
+            except OSError as e:
+                if e.errno != errno.EIO:
+                    raise
+                time.sleep(0.2)     # esclave ferme : MM n'a pas le port
+                continue
+            if d:
+                s.sendall(d)
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, retirer)
+    signal.signal(signal.SIGINT, retirer)
+    try:
+        main()
+    finally:
+        retirer()

@@ -1,0 +1,5 @@
+# Le modem AT du banc (c54x-modem-pty, paquet c54x-noeud-pi) : la pty BSD
+# ttyp0, que ModemManager ignore sans ces etiquettes (pas de materiel).
+# Seulement une fois le maitre ouvert (/run/c54x/modem-pty, pose par
+# c54x-modem-pty) : sonde trop tot, ttyp0 repond EIO et MM l'ecarte.
+ACTION=="add|change", SUBSYSTEM=="tty", KERNEL=="ttyp0", TEST=="/run/c54x/modem-pty", ENV{ID_MM_DEVICE_PROCESS}="1", ENV{ID_MM_PHYSDEV_UID}="c54x-banc", ENV{ID_MM_PORT_TYPE_AT_PRIMARY}="1", ENV{ID_MM_TTY_BAUDRATE}="115200"

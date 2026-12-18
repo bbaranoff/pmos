@@ -10,11 +10,16 @@
 # Vers les vrais mobiles : le telephone de l'utilisateur en mains-libres
 # Bluetooth (chan_mobile ; c54x-smartphone ajouter), a la place de la cle
 # Huawei ; c54x-bt-hfp.service prepare l'adaptateur (voice 0x0060) a chaque boot.
+# Le telephone du Pi sur son propre noeud : le mobile du banc est un VRAI modem
+# pour ModemManager (icone 2G de Phosh, GNOME Calls), comme dans la VM pmOS
+# d'osmo-operator : osmo-phonesim-banc (c54x-modem-banc.service) joue le modem
+# AT, c54x-modem-pty le met sur la pty BSD /dev/ttyp0 (CONFIG_LEGACY_PTYS, deja
+# dans le noyau : pas de module) que 60-c54x-modem.rules donne a MM.
 # Hors paquet, a la demande : la ROM TI du DSP (dspcon --dl-rom-web ; la ROM
 # libre est dans c54x-exe) et le firmware (qosmocon --dl-l1-web).
 pkgname=c54x-noeud-pi
 pkgver=0.1.0
-pkgrel=2
+pkgrel=3
 pkgdesc="c54x.org : le noeud GSM du Pi (le banc operator-dsp, osmo-web local)"
 url="https://c54x.org"
 arch="aarch64 x86_64"
@@ -43,9 +48,13 @@ depends="
 	tmux
 	iproute2
 	curl
+	modemmanager
+	python3
 	osmo-all
 	osmo-gtk
 	"
+# osmo-phonesim-banc.py du depot osmo-operator, a ce commit
+_phonesim=c247c9e216762a85fc05f4f0819173ac6e2b8ec6
 install="$pkgname.post-install $pkgname.post-upgrade $pkgname.pre-deinstall"
 source="
 	c54x-noeud
@@ -59,6 +68,11 @@ source="
 	c54x-bt-hfp.service
 	bluetooth-chan-mobile.conf
 	extensions_c54x_smartphone.conf
+	c54x-modem-pty
+	c54x-modem-banc.service
+	c54x-modem-pty.service
+	c54x-modem.rules
+	osmo-phonesim-banc-$_phonesim.py::https://raw.githubusercontent.com/bbaranoff/osmo-operator/$_phonesim/tools/osmo-phonesim-banc.py
 	"
 
 package() {
@@ -81,6 +95,16 @@ package() {
 		"$pkgdir"/usr/lib/systemd/system-preset/80-c54x-noeud.preset
 	install -Dm644 "$srcdir"/c54x-noeud-tmpfiles.conf \
 		"$pkgdir"/usr/lib/tmpfiles.d/c54x-noeud.conf
+	# le mobile du banc en modem AT pour ModemManager (ttyp0)
+	install -Dm755 "$srcdir"/osmo-phonesim-banc-$_phonesim.py \
+		"$pkgdir"/usr/libexec/c54x/osmo-phonesim-banc.py
+	install -Dm755 "$srcdir"/c54x-modem-pty "$pkgdir"/usr/bin/c54x-modem-pty
+	install -Dm644 "$srcdir"/c54x-modem-banc.service \
+		"$pkgdir"/usr/lib/systemd/system/c54x-modem-banc.service
+	install -Dm644 "$srcdir"/c54x-modem-pty.service \
+		"$pkgdir"/usr/lib/systemd/system/c54x-modem-pty.service
+	install -Dm644 "$srcdir"/c54x-modem.rules \
+		"$pkgdir"/usr/lib/udev/rules.d/60-c54x-modem.rules
 	# la marque que c54x-tel lit pour proposer « Le noeud de ce Pi »
 	install -Dm644 /dev/null "$pkgdir"/etc/c54x/noeud-local
 }

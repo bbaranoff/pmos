@@ -24,12 +24,18 @@
 # Run by the session (/etc/xdg/autostart/org.c54x.Modem.desktop) as the user;
 # owning org.ofono is allowed by /usr/share/dbus-1/system.d/org.c54x.Modem.conf.
 # C54X_MODEM_BUS=session: on the session bus (tests).
+# THE PI'S OWN NODE HAS A REAL MODEM. With c54x-noeud-pi, the bench's mobile is
+# also a 27.007 modem for ModemManager (/dev/ttyp0, c54x-modem-pty): Phosh's
+# 2G icon and GNOME Calls' mm plugin. While it is up (MM_BANC exists) and the
+# chosen node is this Pi, this modem keeps no voice: one modem in Calls, the
+# real one. c54x.org or a remote node: this modem, as before.
 # =============================================================================
 import os
 import re
 import sys
 import threading
 import time
+import urllib.parse
 
 from gi.repository import Gio, GLib  # noqa: E402
 
@@ -38,6 +44,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import c54x_noeud as nd  # noqa: E402
 
 MODEM = "/c54x_0"
+MM_BANC = os.environ.get("C54X_MODEM_MARQUE", "/run/c54x/modem-pty")
 XML = """
 <node>
  <interface name="org.ofono.Manager">
@@ -300,6 +307,13 @@ class Modem:
             self.noeud, self.ms, self.recus = n, {}, -1
             log("nœud : %s" % n.get("nom"))
 
+    @staticmethod
+    def mm_banc(n):
+        """True when this Pi's own node is chosen AND its mobile is ModemManager's modem."""
+        url = (n or {}).get("url") or ""
+        local = urllib.parse.urlparse(url).hostname in ("127.0.0.1", "localhost") if url else False
+        return local and os.path.exists(MM_BANC)
+
     def poll(self):
         ms_at = 0.0
         while True:
@@ -311,7 +325,13 @@ class Modem:
                 time.sleep(5)
                 continue
             now = time.monotonic()
-            if now - ms_at > (10 if not self.voice else 30):
+            if self.mm_banc(n):
+                if self.voice and not self.call:
+                    log("le modem du banc est dans ModemManager : on lui laisse GNOME Calls")
+                if not self.call:
+                    GLib.idle_add(lambda: (self.set_voice(False), False)[1])
+                ms_at = 0.0             # re-checked as soon as it leaves
+            elif now - ms_at > (10 if not self.voice else 30):
                 ms_at = now
                 r = nd.api("ms", None, 8, n)
                 if r.ok and isinstance(r.json, dict):

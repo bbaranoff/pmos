@@ -4,3 +4,5 @@
 enable c54x-osmo-web.service
 enable c54x-noeud.service
 enable c54x-bt-hfp.service
+enable c54x-modem-banc.service
+enable c54x-modem-pty.service

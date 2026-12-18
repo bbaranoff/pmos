@@ -7,6 +7,14 @@ for u in c54x-osmo-web.service c54x-bt-hfp.service c54x-noeud.service; do
 		ln -sf /usr/lib/systemd/system/$u /etc/systemd/system/multi-user.target.wants/$u
 	}
 done
+# le modem du banc pour ModemManager : avec le noeud (c54x-noeud.service.wants)
+for u in c54x-modem-banc.service c54x-modem-pty.service; do
+	systemctl enable "$u" >/dev/null 2>&1 || {
+		mkdir -p /etc/systemd/system/c54x-noeud.service.wants
+		ln -sf /usr/lib/systemd/system/$u /etc/systemd/system/c54x-noeud.service.wants/$u
+	}
+done
+udevadm control --reload >/dev/null 2>&1
 mkdir -p /etc/c54x
 mkdir -p -m 1777 /var/log/osmocom
 # les configurations du banc rendues, ramenees a A5/1 (jamais A5/0)
