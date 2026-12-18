@@ -81,7 +81,10 @@ pbx_smartphone() {
 pbx_base() {
 	local d=/etc/asterisk m=/etc/asterisk/manager.conf i
 	[ -d "$d" ] || return 0
-	if [ ! -f "$m" ] || python3 /opt/GSM/operator/lib/apk-d-origine "$m" 2>/dev/null; then
+	# absent, d'usine (base apk), ou l'AMI coupee sans le compte du banc (celui d'usine,
+	# quand la base apk n'est pas encore ecrite : pendant l'installation)
+	if [ ! -f "$m" ] || python3 /opt/GSM/operator/lib/apk-d-origine "$m" 2>/dev/null \
+	   || { ! grep -q 'manager-osmo\.conf' "$m" && grep -qiE '^[[:space:]]*enabled[[:space:]]*=[[:space:]]*no' "$m"; }; then
 		[ -f "$m" ] && cp -p "$m" "$m.avant-c54x"
 		install -m 640 /usr/share/c54x-noeud/manager.conf "$m"
 	fi
