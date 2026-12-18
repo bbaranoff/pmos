@@ -1,0 +1,85 @@
+# Orange Pi 5 Max du banc osmo (depot github.com/bbaranoff/pmos, packaging/aports).
+# Reference: <https://postmarketos.org/devicepkg>
+# Le meme telephone et le meme noeud GSM que le Pi 4 (device-osmo-rpi4), sur un
+# RK3588 (4x A76 + 4x A55) : le noyau est LE MEME apk (linux-postmarketos-stable
+# r100+, clang, tools/osmo-pmos-rpi.sh), qui porte deja le dtb
+# rockchip/rk3588-orangepi-5-max. Ce qui change : U-Boot mainline sur la carte
+# SD au lieu du firmware du Pi, l'ecran en HDMI (pas de TFT SPI), les firmwares
+# (Mali G610, RTL8125), et osmo-opi5max-coeurs (le noeud sur les A76, au choix).
+# Les fichiers communs avec device-osmo-rpi4 (souris-doigt, VNC, DNS, autologin)
+# sont des liens vers ../device-osmo-rpi4 : copies par osmo-pmos-rpi (cp -L).
+pkgname=device-osmo-opi5max
+pkgdesc="Orange Pi 5 Max (osmo, cle Huawei E3372h, noeud GSM)"
+pkgver=1
+pkgrel=0
+url="https://github.com/bbaranoff/pmos"
+license="MIT"
+arch="aarch64"
+options="!check !archcheck"
+depends="
+	postmarketos-base
+	linux-postmarketos-stable
+	u-boot-osmo-opi5max
+	osmo-e3372h
+	grim
+	py3-evdev
+	"
+makedepends="devicepkg-dev"
+install="$pkgname.post-install $pkgname.post-upgrade"
+subpackages="$pkgname-nonfree-firmware:nonfree_firmware"
+source="
+	deviceinfo
+	modules-initfs
+	phoc.ini
+	c54x-ecran.conf
+	osmo-opi5max-coeurs
+	osmo-opi5max.preset
+	c54x-souris-tactile
+	c54x-souris-tactile.service
+	c54x-vnc
+	c54x-vnc.service
+	60_c54x-vnc.nft
+	c54x-dnssec.conf
+	osmo-rpi4-autologin
+	"
+
+build() {
+	devicepkg_build $startdir $pkgname
+}
+
+package() {
+	devicepkg_package $startdir $pkgname
+	install -Dm644 "$srcdir"/phoc.ini "$pkgdir"/etc/phosh/phoc.ini
+	install -Dm644 "$srcdir"/phoc.ini "$pkgdir"/etc/phrog/phoc.ini
+	install -Dm755 "$srcdir"/osmo-opi5max-coeurs "$pkgdir"/usr/bin/osmo-opi5max-coeurs
+	# le script du Pi 4, sous un nom sans « rpi4 »
+	install -Dm755 "$srcdir"/osmo-rpi4-autologin "$pkgdir"/usr/bin/osmo-autologin
+	install -Dm755 "$srcdir"/c54x-souris-tactile "$pkgdir"/usr/bin/c54x-souris-tactile
+	install -Dm644 "$srcdir"/c54x-souris-tactile.service \
+		"$pkgdir"/usr/lib/systemd/system/c54x-souris-tactile.service
+	install -Dm644 "$srcdir"/c54x-ecran.conf \
+		"$pkgdir"/usr/lib/systemd/system/c54x-souris-tactile.service.d/c54x-ecran.conf
+	# l'ecran en VNC (grim + tactile virtuel), reseau local et USB seulement
+	install -Dm755 "$srcdir"/c54x-vnc "$pkgdir"/usr/bin/c54x-vnc
+	install -Dm644 "$srcdir"/c54x-vnc.service \
+		"$pkgdir"/usr/lib/systemd/system/c54x-vnc.service
+	install -Dm644 "$srcdir"/60_c54x-vnc.nft "$pkgdir"/etc/nftables.d/60_c54x-vnc.nft
+	install -Dm644 "$srcdir"/osmo-opi5max.preset \
+		"$pkgdir"/usr/lib/systemd/system-preset/80-osmo-opi5max.preset
+	install -Dm644 "$srcdir"/c54x-dnssec.conf \
+		"$pkgdir"/etc/systemd/resolved.conf.d/60-c54x-dnssec.conf
+}
+
+nonfree_firmware() {
+	# Mali G610 (panthor : arm/mali/arch10.8/mali_csffw.bin), RTL8125 (r8169),
+	# Bluetooth AP6611s (brcm : le .hcd du SYN43711 n'y est pas, verifie,
+	# hci_bcm continue alors avec le firmware en ROM). Le WiFi de l'AP6611s
+	# (SDIO) n'est pas decrit dans le dts mainline : pas de WiFi integre.
+	pkgdesc="GPU/NIC/Bluetooth firmware (Mali, Realtek, Broadcom)"
+	depends="linux-firmware-arm linux-firmware-rtl_nic linux-firmware-brcm"
+	mkdir "$subpkgdir"
+}
+
+# filled by tools/osmo-pmos-rpi.sh (pmbootstrap checksum) in its pmaports copy
+sha512sums="
+"

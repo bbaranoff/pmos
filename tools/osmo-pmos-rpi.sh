@@ -37,6 +37,14 @@
 # OSMO_PMOS_PASSWORD (147147, the bench's default PIN: change it with passwd),
 # OSMO_RPI_VERSION (a name for the release: rc0 -> rpi4-phosh-rc0.img.xz, rpi4-apks-rc0.tar).
 #
+# THE BOARD: OSMO_PMOS_CARTE=rpi4 (default) | opi5max (osmo-pmos-opi5max).
+#   opi5max  Orange Pi 5 Max (RK3588): device osmo-opi5max + u-boot-osmo-opi5max
+#            (U-Boot mainline at 32 KiB of the SD card, extlinux), GPT, HDMI.
+#            The SAME kernel apk (its config already has ARCH_ROCKCHIP and the
+#            dtb rk3588-orangepi-5-max) and the SAME node packages: the work
+#            directory is shared, nothing is rebuilt that the Pi 4 has built.
+#            -> dist/opi5max-phosh.img.xz, dist/opi5max-apks.tar
+#
 # Root accepted (pmbootstrap --as-root); under a regular account pmbootstrap
 # asks for sudo itself. Does not touch the QEMU bench (its own config
 # ~/.config/pmbootstrap_v3.cfg and work directory are left alone).
@@ -52,7 +60,15 @@ PMAPORTS_GIT=https://gitlab.postmarketos.org/postmarketOS/pmaports.git
 PMB_GIT="${OSMO_PMB_GIT:-https://gitlab.postmarketos.org/postmarketOS/pmbootstrap.git}"
 PMB_REF="${OSMO_PMB_REF:-3.12.1}"      # same pin as osmo-pmos-install (3.13 = « Nura », other remote)
 KERNEL_URL="${OSMO_PMOS_KERNEL_URL:-https://github.com/bbaranoff/osmo-operator/releases/download/pmos-image/osmo-build-pmos-kernel_${PMOS_BRANCH}_amd64.deb}"
-CFG="$HOME/.config/pmbootstrap_v3-rpi4.cfg"
+CARTE="${OSMO_PMOS_CARTE:-rpi4}"
+case "$CARTE" in
+    rpi4)    DEVICE=osmo-rpi4;    DEVPKGS="device-osmo-rpi4"; KDTB=broadcom/bcm2711-rpi-4-b.dtb
+             TITRE="Raspberry Pi 4" ;;
+    opi5max) DEVICE=osmo-opi5max; DEVPKGS="u-boot-osmo-opi5max device-osmo-opi5max"
+             KDTB=rockchip/rk3588-orangepi-5-max.dtb; TITRE="Orange Pi 5 Max" ;;
+    *) echo "OSMO_PMOS_CARTE=$CARTE : rpi4 ou opi5max" >&2; exit 2 ;;
+esac
+CFG="$HOME/.config/pmbootstrap_v3-$CARTE.cfg"
 WORK="${OSMO_PMB_WORK:-}"
 [ -z "$WORK" ] && [ -f "$CFG" ] && WORK="$(sed -n 's/^work *= *//p' "$CFG" | head -1)"
 [ -z "$WORK" ] && WORK="$HOME/.local/var/pmbootstrap-rpi4"
@@ -65,18 +81,17 @@ OUT="${OSMO_RPI_OUT:-$REPO/dist}"
 JOBS="${JOBS:-$(nproc)}"
 PASS="${OSMO_PMOS_PASSWORD:-147147}"
 SUF="${OSMO_RPI_VERSION:+-$OSMO_RPI_VERSION}"
-IMG_XZ="rpi4-phosh$SUF.img.xz"; APKS_TAR="rpi4-apks$SUF.tar"
-DEVICE=osmo-rpi4
+IMG_XZ="$CARTE-phosh$SUF.img.xz"; APKS_TAR="$CARTE-apks$SUF.tar"
 # THE PACKAGES OF THE IMAGE, on top of Phosh and its extras. One list, easy to
 # extend (OSMO_RPI_EXTRA=foo,bar). Ours come from packaging/aports (OURS).
-OURS="osmo-e3372h c54x-site c54x-tel device-osmo-rpi4 network-monitor"
+OURS="osmo-e3372h c54x-site c54x-tel $DEVPKGS network-monitor"
 # THE PI'S OWN GSM NODE (v2, c54x-noeud-pi): the bench of operator-dsp ported
 # to apk (packaging/aports), in build order. Built only when their apk is
 # missing or older (no --force: qosmo alone is long). --sans-noeud: without.
 BANC="libosmocore libosmo-netif libsmpp34 libosmo-sigtran libosmo-abis osmo-hlr osmo-mgw
  osmo-msc osmo-bsc osmo-bts osmo-sip-connector libosmo-gprs osmo-gapk osmocom-bb-host
  c54x-exe qosmo osmo-banc-pbx osmo-banc-operator osmo-banc-interface osmo-gtk osmo-all c54x-noeud-pi"
-RPI_EXTRA="device-osmo-rpi4-nonfree-firmware,osmo-e3372h,c54x-site,c54x-tel,network-monitor,pulseaudio-utils,modemmanager,usb-modeswitch,ppp,networkmanager-wwan,networkmanager-ppp,alsa-utils,socat,picocom,minicom,openssh-server"
+RPI_EXTRA="device-$DEVICE-nonfree-firmware,osmo-e3372h,c54x-site,c54x-tel,network-monitor,pulseaudio-utils,modemmanager,usb-modeswitch,ppp,networkmanager-wwan,networkmanager-ppp,alsa-utils,socat,picocom,minicom,openssh-server"
 INSTALL=1; REBUILD=0; INIT_ONLY=0; NOEUD=1
 for a in "$@"; do
     case "$a" in
@@ -84,7 +99,7 @@ for a in "$@"; do
         --no-install) INSTALL=0 ;;
         --rebuild)    REBUILD=1 ;;
         --init)       INIT_ONLY=1 ;;
-        -h|--help)    sed -n '2,47p' "$0"; exit 0 ;;
+        -h|--help)    sed -n '2,55p' "$0"; exit 0 ;;
         *) echo "argument inconnu : $a (--init|--rebuild|--no-install|--sans-noeud)" >&2; exit 2 ;;
     esac
 done
@@ -97,7 +112,7 @@ say()  { echo -e "${CYAN}→${NC} $*"; }
 ok()   { echo -e "${GREEN}✓${NC} $*"; }
 warn() { echo -e "${YELLOW}!${NC} $*"; }
 die()  { echo -e "${RED}✗${NC} $*" >&2; exit 1; }
-echo -e "${YELLOW}osmo-pmos-rpi : le telephone du banc sur Raspberry Pi 4 (postmarketOS $PMOS_BRANCH, Phosh, cle E3372h)${NC}"
+echo -e "${YELLOW}osmo-pmos-rpi : le telephone du banc sur $TITRE (postmarketOS $PMOS_BRANCH, Phosh, cle E3372h)${NC}"
 
 # ── pmbootstrap: the bench's one, else a clone of the pinned release ────────
 PMB="${PMB:-}"
@@ -125,8 +140,8 @@ pmb() { "$PMB" "${PMB_OPTS[@]}" "$@"; }
 ok "pmbootstrap : $PMB"
 
 # ── the config of this target ───────────────────────────────────────────────
-_tpl="$REPO/configs/pmos/pmbootstrap_rpi4.cfg"; [ -f "$_tpl" ] || _tpl="$PM/pmbootstrap_rpi4.cfg"
-[ -f "$_tpl" ] || die "gabarit pmbootstrap_rpi4.cfg introuvable"
+_tpl="$REPO/configs/pmos/pmbootstrap_$CARTE.cfg"; [ -f "$_tpl" ] || _tpl="$PM/pmbootstrap_$CARTE.cfg"
+[ -f "$_tpl" ] || die "gabarit pmbootstrap_$CARTE.cfg introuvable"
 mkdir -p "$(dirname "$CFG")" "$WORK" "$OUT"
 sed "s#@WORK@#$WORK#g; s#@APORTS@#$PMAPORTS#g; s#@EXTRA@#$RPI_EXTRA#g" "$_tpl" > "$CFG"
 ok "config : $CFG (device $DEVICE, ui phosh, work $WORK)"
@@ -224,7 +239,8 @@ for p in $OURS $BANC; do
     # a device must sit in a known category of pmaports (main, community,
     # testing...): « testing », as the Pi devices were
     case "$p" in device-*) dst="$PMAPORTS/device/testing/$p" ;; *) dst="$PMAPORTS/osmo/$p" ;; esac
-    rm -rf "$dst"; mkdir -p "$dst"; cp -a "$src/." "$dst/"
+    # -L: device-osmo-opi5max links the files it shares with device-osmo-rpi4
+    rm -rf "$dst"; mkdir -p "$dst"; cp -aL "$src/." "$dst/"
     [ -d "$REPO/apps/$p" ] && cp -a "$REPO/apps/$p/." "$dst/"
 done
 ok "paquets du depot dans pmaports : $OURS${BANC:+ + le noeud GSM (c54x-noeud-pi)}"
@@ -240,7 +256,7 @@ STAMP="$WORK/osmo-rpi4-kernel.config.sha512"
 _kapk() { ls -t "$WORK/packages/$PMOS_BRANCH/aarch64"/linux-postmarketos-stable-[0-9]*.apk 2>/dev/null | head -1; }
 _kok() { local l; l="$(tar tzf "$1" 2>/dev/null)"; grep -q 'ppp_async\.ko' <<<"$l" && grep -q 'huawei_cdc_ncm\.ko' <<<"$l" \
     && grep -q 'ili9486\.ko' <<<"$l" && grep -q 'ads7846\.ko' <<<"$l" && grep -q 'sctp\.ko' <<<"$l" \
-    && grep -q 'rfcomm\.ko' <<<"$l"; }
+    && grep -q 'rfcomm\.ko' <<<"$l" && grep -q "boot/dtbs/$KDTB" <<<"$l"; }
 apk="$(_kapk)"
 if [ "$REBUILD" = 0 ] && [ -n "$apk" ] && [ "$(cat "$STAMP" 2>/dev/null)" = "$somme" ] && _kok "$apk"; then
     ok "noyau deja construit sur cette config : $apk"
@@ -256,7 +272,9 @@ _kok "$apk" && ok "noyau : $(basename "$apk") a ppp_async, huawei_cdc_ncm, ili94
 
 say "build des paquets : $OURS"
 for p in $OURS; do
-    pmb -y build --arch aarch64 --force "$p" || die "build de $p echoue - $WORK/log.txt"
+    # U-Boot: long under qemu-user, rebuilt only when its APKBUILD changes
+    case "$p" in u-boot-*) _f="" ;; *) _f=--force ;; esac
+    pmb -y build --arch aarch64 $_f "$p" || die "build de $p echoue - $WORK/log.txt"
 done
 ok "paquets construits"
 # the node: only what is missing or older (pmbootstrap compares with the APKBUILD)
@@ -272,7 +290,7 @@ fi
 # tools/rpi-install.sh downloads from the release and installs.
 _pk="$WORK/packages/$PMOS_BRANCH/aarch64"
 _tmp="$(mktemp -d)"
-for p in linux-postmarketos-stable device-osmo-rpi4 device-osmo-rpi4-nonfree-firmware $OURS \
+for p in linux-postmarketos-stable device-$DEVICE-nonfree-firmware $OURS \
          $BANC ${BANC:+osmo-stp osmo-hlr-libs osmo-mgw-libs}; do
     f="$(ls -t "$_pk/$p"-[0-9]*.apk 2>/dev/null | head -1)"
     [ -n "$f" ] && cp -f "$f" "$_tmp/"

@@ -1,0 +1,19 @@
+#!/bin/sh
+# phrog (le greeter) sans clavier, souris ni tactile : phoc s'arrete sur
+# « libinput initialization failed, no input devices » (comme sur le Pi 4)
+f=/etc/phrog/greetd-config.toml
+if [ -f "$f" ] && ! grep -q 'WLR_LIBINPUT_NO_DEVICES' "$f"; then
+	[ -f "$f.orig" ] || cp -p "$f" "$f.orig"
+	sed -i 's|^command = "/usr/libexec/phrog-greetd-session"|command = "env WLR_LIBINPUT_NO_DEVICES=1 /usr/libexec/phrog-greetd-session"|' "$f"
+fi
+
+# autologin dans Phosh, sauf « osmo-autologin off »
+[ -f /etc/c54x/sans-autologin ] || /usr/bin/osmo-autologin on >/dev/null 2>&1 || true
+
+for u in c54x-souris-tactile.service c54x-vnc.service; do
+	systemctl enable "$u" >/dev/null 2>&1 || {
+		mkdir -p /etc/systemd/system/multi-user.target.wants
+		ln -sf /usr/lib/systemd/system/$u /etc/systemd/system/multi-user.target.wants/$u
+	}
+done
+exit 0

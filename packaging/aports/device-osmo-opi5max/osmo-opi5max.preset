@@ -1,0 +1,4 @@
+# device-osmo-opi5max : postmarketOS applique les presets a chaque nouvelle unite
+# la souris devient un doigt (Phosh) ; l'ecran en VNC (reseau local, USB)
+enable c54x-souris-tactile.service
+enable c54x-vnc.service

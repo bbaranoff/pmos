@@ -1,0 +1,70 @@
+# u-boot-osmo-opi5max : U-Boot MAINLINE pour l'Orange Pi 5 Max (RK3588) du banc
+# osmo (depot github.com/bbaranoff/pmos, packaging/aports).
+#
+# pmaports n'a pas de U-Boot pour la Max (device-xunlong-orangepi5-plus compte
+# sur un firmware UEFI deja en SPI) et Alpine 3.24 ne construit en rk3588 que
+# rock5b-rk3588 : on construit ici orangepi-5-max-rk3588_defconfig (dans U-Boot
+# depuis v2025.07), comme le u-boot d'Alpine construit rock5b :
+#   BL31         TF-A libre (paquet arm-trusted-firmware, plateforme rk3588) ;
+#   ROCKCHIP_TPL l'init DDR de Rockchip (blob de rkbin, LPDDR4/LPDDR5 : la Max
+#                a de la LPDDR5), seul morceau non libre, epingle par commit.
+# Sorties, dans /usr/share/u-boot/ :
+#   u-boot-rockchip-opi5max.bin      a 32 Kio (secteur 64) de la carte SD :
+#                                     deviceinfo_sd_embed_firmware de
+#                                     device-osmo-opi5max le pose dans l'image ;
+#   u-boot-rockchip-opi5max-spi.bin  pour la NOR SPI (a la main, voir le README :
+#                                     la Max demarre la SPI AVANT la carte SD).
+# U-Boot lit /extlinux/extlinux.conf de la partition boot (ecrit par boot-deploy,
+# deviceinfo_generate_extlinux_config). Compile avec gcc : c'est un chargeur,
+# pas un module du noyau (le noyau, lui, reste clang).
+pkgname=u-boot-osmo-opi5max
+pkgver=2026.04
+pkgrel=0
+pkgdesc="U-Boot mainline pour l'Orange Pi 5 Max (RK3588, banc osmo)"
+url="https://source.denx.de/u-boot/u-boot"
+arch="aarch64"
+license="GPL-2.0-or-later AND LicenseRef-Rockchip-rkbin"
+options="!check !strip"
+makedepends="
+	arm-trusted-firmware
+	bash
+	bc
+	bison
+	dtc
+	flex
+	gnutls-dev
+	linux-headers
+	openssl-dev
+	perl
+	py3-elftools
+	py3-setuptools
+	python3-dev
+	swig
+	util-linux-dev
+	"
+_rkbin=3e288fe814e059dd06833495f845cab04ac20a5c
+_ddr=rk3588_ddr_lp4_2112MHz_lp5_2400MHz_v1.24.bin
+source="
+	u-boot-$pkgver.tar.gz::https://github.com/u-boot/u-boot/archive/refs/tags/v$pkgver.tar.gz
+	$_ddr::https://github.com/rockchip-linux/rkbin/raw/$_rkbin/bin/rk35/$_ddr
+	"
+builddir="$srcdir/u-boot-$pkgver"
+
+build() {
+	export BL31=/usr/share/arm-trusted-firmware/rk3588/bl31.elf
+	export ROCKCHIP_TPL="$srcdir/$_ddr"
+	[ -f "$BL31" ] || die "pas de $BL31 (arm-trusted-firmware sans rk3588 ?)"
+	make orangepi-5-max-rk3588_defconfig
+	make
+}
+
+package() {
+	install -Dm644 "$builddir"/u-boot-rockchip.bin \
+		"$pkgdir"/usr/share/u-boot/u-boot-rockchip-opi5max.bin
+	install -Dm644 "$builddir"/u-boot-rockchip-spi.bin \
+		"$pkgdir"/usr/share/u-boot/u-boot-rockchip-opi5max-spi.bin
+}
+
+# filled by tools/osmo-pmos-rpi.sh (pmbootstrap checksum) in its pmaports copy
+sha512sums="
+"

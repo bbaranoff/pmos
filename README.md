@@ -161,3 +161,51 @@ reboot. Our kernel carries `pkgrel` r100+ (the repository's + 100) so that apk t
 mirror's build of the same version.
 
 Packages of the image: `RPI_EXTRA` in `tools/osmo-pmos-rpi.sh`, `OSMO_RPI_EXTRA=a,b` to add.
+
+## The Orange Pi 5 Max (`osmo-pmos-opi5max`)
+
+The same phone and the same GSM node (`c54x-noeud-pi`) on an Orange Pi 5 Max: RK3588, 4x Cortex-A76
+(cpu4-7) + 4x Cortex-A55 (cpu0-3), up to 16 GB. On the Pi 4 the full bench saturates the four
+cores (radio.py, pont_dsp.py, the Calypso QEMU and c54x_exe take almost a core each): here they fit
+on the four A76 and leave the A55 to Phosh, Asterisk and Osmocom.
+
+    osmo-pmos-opi5max             # = OSMO_PMOS_CARTE=opi5max osmo-pmos-rpi, same options
+    OSMO_RPI_VERSION=rc1 osmo-pmos-opi5max   # -> dist/opi5max-phosh-rc1.img.xz, opi5max-apks-rc1.tar
+
+`tools/osmo-pmos-rpi.sh` is the one script for both boards (`OSMO_PMOS_CARTE=rpi4|opi5max`,
+`configs/pmos/pmbootstrap_<board>.cfg`, `~/.config/pmbootstrap_v3-<board>.cfg`). The work directory
+is shared (`~/.local/var/pmbootstrap-rpi4`): the kernel apk and every package of the node are those
+of the Pi 4, nothing is rebuilt or duplicated. What the board adds:
+
+| package | what |
+|---|---|
+| `packaging/aports/u-boot-osmo-opi5max` | mainline U-Boot 2026.04 `orangepi-5-max-rk3588_defconfig` (in U-Boot since v2025.07): BL31 = TF-A of Alpine (`arm-trusted-firmware`, rk3588), TPL = Rockchip's DDR blob (rkbin, pinned). `u-boot-rockchip-opi5max.bin` (SD, 32 KiB) and `-spi.bin` (SPI NOR) |
+| `packaging/aports/device-osmo-opi5max` | GPT, partitions at 32 MiB, U-Boot embedded by pmbootstrap (`sd_embed_firmware`), extlinux (`generate_extlinux_config`), dtb `rockchip/rk3588-orangepi-5-max`, console `ttyS2` 1500000, HDMI `phoc.ini` (scale 2), firmware Mali/RTL8125/brcm, `osmo-opi5max-coeurs`; the souris-doigt, VNC, DNS and autologin files are links to `device-osmo-rpi4` (copied with `cp -L`) |
+
+**Pi 4 / Orange Pi 5 Max, for this stack.** (V = checked here, S = supposed, to check on the board)
+
+| | Raspberry Pi 4 | Orange Pi 5 Max |
+|---|---|---|
+| pmOS device | ours, `osmo-rpi4` (from v25.06's `raspberry-pi4`) | none in pmaports v26.06 for the Max (V); `xunlong-orangepi5-plus` exists (testing, `linux-postmarketos-stable`, UEFI + systemd-boot): ours is modelled on it and on `pine64-quartz64` (embedded U-Boot) |
+| Mainline DTS | bcm2711-rpi-4-b | `rk3588-orangepi-5-max.dts` since **Linux 6.14** (V: c600d252dc52), HDMI1 + HDMI audio 6.15, Bluetooth AP6611s 6.16 (V); in our 7.0.12 apk (V) |
+| Kernel | linux-postmarketos-stable 7.0.12-r100, clang | **the same apk** (V: `ARCH_ROCKCHIP`, VOP2, DW HDMI QP, panthor, rk3588 PCIe/combphy/usbdp, r8169, rk806, SFC all in `config-stable.aarch64`; dtb in the apk). SCTP, RFCOMM, PPP, LEGACY_PTYS, uinput (=y), E3372h options: same (V). The TFT options ride along, unused |
+| Boot | Pi firmware, `config.txt`/`cmdline.txt`, MBR + FAT32 | maskrom order SPI NOR -> eMMC -> SD: U-Boot from the SD card, then `/extlinux/extlinux.conf` (boot-deploy). **If the SPI NOR already holds a bootloader, it boots first** (S): erase it or write `u-boot-rockchip-opi5max-spi.bin` to it (`flashcp`/`dd` on `/dev/mtd0` from the running system, or rkdeveloptool) |
+| Display | HDMI or the 3.5" SPI TFT (overlay) | 2x HDMI (V in the DTS: hdmi0, hdmi1); no DSI panel in the mainline DTS (V), none on the board (S); the SPI TFT is not ported (no `config.txt` overlays: it would need an `FDTOVERLAYS` in extlinux and a new dts for RK3588 pins) |
+| WiFi | brcmfmac (BCM43455) | AP6611s (SYN43711) on SDIO: **not described in the mainline DTS** (V: no `&sdio`/wifi node in 7.0), its driver is bcmdhd, out of tree (S, forums): **no built-in WiFi**; Ethernet 2.5G (RTL8125, r8169) or a USB WiFi dongle |
+| Bluetooth (chan_mobile, SCO 0x0060) | BCM43455 on UART | AP6611s on UART7 (`brcm,bcm43438-bt`, hci_bcm, V); no SYN43711 `.hcd` in linux-firmware-brcm (V, in the image): hci_bcm runs the ROM firmware (S); SCO over HCI vs. PCM routing: to check on the board, as on the Pi |
+| E3372h | USB 2/3 (VL805) | 2x USB 3 + 2x USB 2 (dwc3, usbdp phy: modules in the apk, V); same `osmo-e3372h` (S: works) |
+| Firmware | raspberrypi-bootloader, brcm/cypress | `linux-firmware-arm` (Mali G610 CSF), `-rtl_nic` (RTL8125), `-brcm` |
+| Power, cooling | 5V 3A | 5V 5A USB-C; the RK3588 throttles without a fan (PWM fan header in the DTS, V) |
+| Bench | 4 cores saturated | A76 ~2.5-3x faster per core than the Pi 4's A72 (S, public benchmarks, not measured): the four heavy processes fit on cpu4-7 |
+
+**Pinning (a proposal, off by default).** `osmo-opi5max-coeurs a76` puts `c54x-noeud.service` and
+`c54x-modem-banc.service` on the big cores (systemd `CPUAffinity`, inherited by osmo-all and all it
+starts; the big cores are read from `cpu_capacity`), `isoler` also puts the rest of the system on the
+A55 (`system.conf.d`, at the next boot), `off` removes both, `etat` shows the cores and the affinity
+of a running c54x_exe / qemu. Without it, the kernel's EAS scheduler places them itself: measure both.
+
+**Flashing.** As for the Pi (`xzcat opi5max-phosh.img.xz | sudo dd of=/dev/sdX ...`). Serial console:
+the 3-pin debug header, 1500000 baud. `tools/rpi-install.sh` is for the Pi 4 only.
+
+**Not done without the board:** boot (SPI NOR state, U-Boot -> extlinux), HDMI + phoc, Bluetooth
+SCO for chan_mobile, the E3372h on the USB 3 ports, the bench's load on A76 vs. A55, thermals.

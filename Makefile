@@ -1,6 +1,6 @@
 # pmos - make install: the osmo-pmos commands in BINDIR (symbolic links to this tree)
 BINDIR ?= /usr/local/bin
-CMDS := osmo-pmos osmo-pmos-build osmo-pmos-install osmo-pmos-qemu osmo-pmos-setup osmo-pmos-rpi
+CMDS := osmo-pmos osmo-pmos-build osmo-pmos-install osmo-pmos-qemu osmo-pmos-setup osmo-pmos-rpi osmo-pmos-opi5max
 
 .PHONY: install uninstall check
 install:

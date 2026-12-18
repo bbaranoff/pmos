@@ -1,0 +1,68 @@
+#!/bin/sh
+# osmo-opi5max-coeurs etat|a76|isoler|off - le noeud GSM sur les gros coeurs.
+#
+# Le RK3588 a 4 Cortex-A55 (cpu0-3) et 4 Cortex-A76 (cpu4-7, ~2,5x plus
+# rapides). Sur le Pi 4, le banc complet (radio.py, pont_dsp.py, qemu Calypso,
+# c54x_exe) prend presque un coeur par processus : ici on peut les poser tous
+# sur les A76. RIEN N'EST IMPOSE : par defaut l'ordonnanceur choisit (EAS,
+# SCHED_CLUSTER du noyau), cette commande est un choix a faire et a mesurer.
+#   etat    les coeurs (capacite, frequence max) et le reglage en place
+#   a76     c54x-noeud.service et c54x-modem-banc.service sur les A76
+#           (CPUAffinity, herite par osmo-all et tout ce qu'il lance)
+#   isoler  a76 + tout le reste du systeme (Phosh, navigateur...) sur les A55
+#           (system.conf.d : prend effet au prochain demarrage)
+#   off     retire les deux reglages
+# Apres a76 / off : sudo systemctl restart c54x-noeud
+set -eu
+DN=/etc/systemd/system/c54x-noeud.service.d/c54x-coeurs.conf
+DM=/etc/systemd/system/c54x-modem-banc.service.d/c54x-coeurs.conf
+DS=/etc/systemd/system.conf.d/c54x-coeurs.conf
+
+# les gros coeurs = ceux de capacite maximale (cpu_capacity), sinon 4-7
+coeurs() {
+	max=0; gros=""; petits=""
+	for c in /sys/devices/system/cpu/cpu[0-9]*; do
+		[ -r "$c/cpu_capacity" ] || continue
+		v=$(cat "$c/cpu_capacity"); [ "$v" -gt "$max" ] && max=$v
+	done
+	for c in /sys/devices/system/cpu/cpu[0-9]*; do
+		[ -r "$c/cpu_capacity" ] || continue
+		n=${c##*cpu}
+		if [ "$(cat "$c/cpu_capacity")" -eq "$max" ]; then gros="$gros $n"; else petits="$petits $n"; fi
+	done
+	[ -n "$gros" ] || { gros="4 5 6 7"; petits="0 1 2 3"; }
+}
+ecrire() {   # FICHIER LISTE
+	mkdir -p "$(dirname "$1")"
+	printf '# osmo-opi5max-coeurs (device-osmo-opi5max)\n[%s]\nCPUAffinity=%s\n' "$3" "$2" > "$1"
+}
+coeurs
+case "${1:-etat}" in
+a76)
+	[ "$(id -u)" = 0 ] || { echo "a lancer en root" >&2; exit 1; }
+	ecrire "$DN" "$gros" Service; ecrire "$DM" "$gros" Service
+	systemctl daemon-reload
+	echo "noeud sur les coeurs$gros : sudo systemctl restart c54x-noeud" ;;
+isoler)
+	[ "$(id -u)" = 0 ] || { echo "a lancer en root" >&2; exit 1; }
+	ecrire "$DN" "$gros" Service; ecrire "$DM" "$gros" Service
+	ecrire "$DS" "$petits" Manager
+	systemctl daemon-reload
+	echo "noeud sur$gros, le reste sur$petits : au prochain demarrage" ;;
+off)
+	[ "$(id -u)" = 0 ] || { echo "a lancer en root" >&2; exit 1; }
+	rm -f "$DN" "$DM" "$DS"
+	systemctl daemon-reload
+	echo "plus d'affinite : sudo systemctl restart c54x-noeud (system.conf.d : au prochain demarrage)" ;;
+etat) ;;
+*) echo "usage : osmo-opi5max-coeurs etat|a76|isoler|off" >&2; exit 2 ;;
+esac
+for c in /sys/devices/system/cpu/cpu[0-9]*; do
+	n=${c##*cpu}
+	printf 'cpu%s capacite %s, %s MHz max\n' "$n" "$(cat "$c/cpu_capacity" 2>/dev/null || echo ?)" \
+		"$(( $(cat "$c/cpufreq/cpuinfo_max_freq" 2>/dev/null || echo 0) / 1000 ))"
+done
+for f in "$DN" "$DM" "$DS"; do [ -f "$f" ] && echo "$f : $(grep CPUAffinity "$f")"; done
+p=$(pgrep -f 'c54x_exe|qemu-system-arm' | head -1 || true)
+[ -n "$p" ] && echo "processus $p du banc : $(grep Cpus_allowed_list /proc/"$p"/status)"
+exit 0

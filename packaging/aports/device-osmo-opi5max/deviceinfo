@@ -1,0 +1,37 @@
+# Reference: <https://postmarketos.org/deviceinfo>
+# Orange Pi 5 Max du banc osmo (RK3588 : 4x Cortex-A76 + 4x Cortex-A55) :
+# postmarketOS demarre par U-Boot mainline (u-boot-osmo-opi5max, pose a 32 Kio
+# de la carte SD), qui lit /extlinux/extlinux.conf de la partition boot. Le
+# MEME noyau que le Pi 4 : linux-postmarketos-stable r100+ (clang), dont la
+# config a deja ARCH_ROCKCHIP et le dtb rk3588-orangepi-5-max (mainline
+# depuis Linux 6.14). D'apres device-xunlong-orangepi5-plus de pmaports v26.06
+# (UEFI, systemd-boot) et device-pine64-quartz64 (U-Boot embarque, extlinux).
+# Please use double quotes only.
+
+deviceinfo_format_version="0"
+deviceinfo_name="Orange Pi 5 Max (osmo, E3372h)"
+deviceinfo_manufacturer="Xunlong"
+deviceinfo_codename="osmo-opi5max"
+deviceinfo_year="2024"
+deviceinfo_dtb="rockchip/rk3588-orangepi-5-max"
+deviceinfo_arch="aarch64"
+deviceinfo_chassis="embedded"
+deviceinfo_keyboard="true"
+deviceinfo_external_storage="true"
+deviceinfo_screen_width="1920"
+deviceinfo_screen_height="1080"
+deviceinfo_drm="true"
+deviceinfo_gpu_accelerated="true"
+# console serie : UART2 (broches 6/8/10 du connecteur de debug), 1500000 bauds
+deviceinfo_getty="ttyS2;1500000"
+
+# Bootloader related : U-Boot a 32 Kio (secteur 64), partitions a 32 Mio
+deviceinfo_flash_method="none"
+deviceinfo_partition_type="gpt"
+deviceinfo_boot_part_start="65536"
+deviceinfo_sd_embed_firmware="u-boot/u-boot-rockchip-opi5max.bin:1"
+deviceinfo_sd_embed_firmware_step_size="32768"
+deviceinfo_generate_extlinux_config="true"
+deviceinfo_boot_part_size="512"
+
+deviceinfo_kernel_cmdline="console=ttyS2,1500000 console=tty1 rootwait quiet pmos.force-partition-resize"
