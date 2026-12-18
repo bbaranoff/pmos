@@ -71,7 +71,7 @@ bbaranoff/osmo-operator, as `rpi4-phosh.img.xz`.
 | `packaging/aports/osmo-e3372h` | usb_modeswitch rule, modules, ModemManager / NetworkManager |
 | `packaging/aports/c54x-site` | c54x.org launcher, Phosh favourites (`90_c54x.gschema.override`) |
 | `packaging/aports/c54x-tel` + `apps/c54x-tel` | the phone through the c54x node: c54x-tel (GTK4/libadwaita), c54x-modem (GNOME Calls) |
-| `tools/rpi-install.sh` | brings a Pi already flashed to the level of the latest image (`curl ... \| sudo sh`) |
+| `tools/rpi-install.sh` | brings a Pi already flashed to the level of the latest image (`wget -qO- ... \| sudo sh`) |
 
 **The kernel.** Ours: `linux-postmarketos-stable` (7.0.12 on v26.06), the very package of the bench
 phone. Its exact config is the one of the release `pmos-image` (osmo-build-pmos-kernel_v26.06_amd64.deb
@@ -90,7 +90,11 @@ pkgrel = the repository's + 100 (`OSMO_RPI_KREL`); the script checks that the ap
     xzcat rpi4-phosh.img.xz | sudo dd of=/dev/sdX bs=4M conv=fsync status=progress
     # or: sudo bmaptool copy rpi4-phosh.img.xz /dev/sdX
 
-First boot: the root partition grows to the whole card. User `user`, PIN **147147** (the bench's
+First boot: the root partition grows to the whole card; the Phosh session of `user` opens by itself
+(autologin: phrog's PIN keypad did not take mouse clicks on the real Pi; `osmo-rpi4-autologin off`
+for the PIN screen). No PIN to unlock either (`sm.puri.phosh.lockscreen require-unlock=false`,
+screensaver lock off): Phosh starts locked, swipe up. Text at 0.8 (`text-scaling-factor`) for the
+TFT. Change the PIN with `passwd` all the same: it guards `sudo` and SSH. User `user`, PIN **147147** (the bench's
 default, `OSMO_PMOS_PASSWORD`; change it with `passwd`). Serial console on GPIO 14/15
 (115200, `ttyS1`); local firmware settings in `/boot/usercfg.txt`.
 
@@ -104,14 +108,16 @@ default, `OSMO_PMOS_PASSWORD`; change it with `passwd`). Serial console on GPIO 
 on the GPIO header: the kernel has the mainline drivers (`TINYDRM_ILI9486`, `TOUCHSCREEN_ADS7846`,
 `configs/pmos/rpi4-kernel-tft35.config`), `device-osmo-rpi4` the overlay
 (`c54x-tft35.dts` -> `/boot/overlays/c54x-tft35.dtbo`, `dtoverlay=c54x-tft35` in `config.txt`: SPI0,
-LCD on CE0 + D/C GPIO24 + reset GPIO25, touch on CE1 + PENIRQ GPIO17). Phosh shows on it in portrait
-at scale 1 (`/etc/phosh/phoc.ini`, output `SPI-1`); phoc renders on the Pi's GPU and copies to the
-panel; HDMI stays active beside it (TFT alone: Phosh is on the TFT; HDMI plugged in too: Phosh should
-take the HDMI screen as its main one - not checked on hardware -, the TFT extending it). The
-overlay is the one first put by hand on a real Pi (SPI 16 MHz, touch axes swapped); it has no
-parameters: rotation and touch axes are changed in `c54x-tft35.dts`. Without
-the TFT, remove `dtoverlay=c54x-tft35`: the bus is write-only, so the panel would be « there » anyway and
-an invisible output would sit beside the HDMI.
+LCD on CE0 + D/C GPIO24 + reset GPIO25, touch on CE1 + PENIRQ GPIO17, chip selects as GPIOs: without
+them the BCM2711 SPI creates no device). The panel is natively 480x320: Phosh is upright and whole on
+it with `[output:SPI-1]` `rotate = 90`, `scale = 1` (a fractional scale loses the mouse clicks; smaller text: `text-scaling-factor`) (`/etc/phosh/phoc.ini` and `/etc/phrog/phoc.ini`
+for the greeter; the key is `rotate`, `transform` is ignored). phoc crashes with HDMI and the TFT
+together, so with the TFT the HDMI outputs are off on the kernel command line
+(`video=HDMI-A-1:d video=HDMI-A-2:d` in `/boot/cmdline.txt`). `osmo-rpi4-ecran tft` (the image's
+default) / `osmo-rpi4-ecran hdmi` switches both (overlay + command line), at the next boot. Checked
+on the real Pi (picture upright and whole). The touch does NOT work yet (one interrupt on GPIO17, then
+nothing; it also took the clicks of a USB mouse): `ads7846` is blacklisted
+(`/etc/modprobe.d/c54x-sans-tactile.conf`), `sudo modprobe ads7846` to try it.
 
 **Voice: no, through the stick.** The E3372h has no voice path (no PCM/USB audio, voice disabled in
 the firmware): it keeps data and the operator's SMS (ModemManager, Chatty).
@@ -142,9 +148,12 @@ made in the app is `~/.config/c54x-tel/noeud.json`). The way is the HTTP(S) API 
 
 **A Pi already flashed.** Everything above without re-flashing, on the Pi:
 
-    curl -fsSL https://raw.githubusercontent.com/bbaranoff/pmos/main/tools/rpi-install.sh | sudo sh
-    curl -fsSL https://raw.githubusercontent.com/bbaranoff/pmos/main/tools/rpi-install.sh | sudo sh -s -- --noeud http://IP:PORT
+    wget -qO- https://raw.githubusercontent.com/bbaranoff/pmos/main/tools/rpi-install.sh | sudo sh
+    wget -qO- https://raw.githubusercontent.com/bbaranoff/pmos/main/tools/rpi-install.sh | sudo sh -s -- --noeud http://IP:PORT
+    wget -qO- https://raw.githubusercontent.com/bbaranoff/pmos/main/tools/rpi-install.sh | sudo sh -s -- --hdmi
+    wget -qO- https://raw.githubusercontent.com/bbaranoff/pmos/main/tools/rpi-install.sh | sudo sh -s -- --sans-autologin
 
+(the image has busybox's wget, not curl.) 
 It fetches `rpi4-apks.tar` (+ `.sha256`) from the `pmos-image` release (made by `osmo-pmos-rpi`:
 our kernel, device-osmo-rpi4, osmo-e3372h, c54x-site, c54x-tel and the public key they are signed
 with), checks it, `apk add --upgrade`, refreshes `/boot`, enables the TFT overlay and asks for a

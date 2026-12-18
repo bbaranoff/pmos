@@ -7,10 +7,15 @@
 # c54x-site, c54x-tel (with c54x-modem: GNOME Calls calls through the c54x
 # node, no SIP). To run ON THE PI:
 #
-#   curl -fsSL https://raw.githubusercontent.com/bbaranoff/pmos/main/tools/rpi-install.sh | sudo sh
+#   wget -qO- https://raw.githubusercontent.com/bbaranoff/pmos/main/tools/rpi-install.sh | sudo sh
+#   (curl is not in the image: wget is busybox's; curl -fsSL works the same)
 #   ... | sudo sh -s -- --noeud http://IP:PORT      the phone goes through THIS node
 #                                                    (default: c54x.org; changeable
 #                                                    in Téléphone c54x, menu « Nœud… »)
+#   ... | sudo sh -s -- --sans-autologin   phrog's PIN screen at boot (default:
+#                                    the Phosh session opens by itself)
+#   ... | sudo sh -s -- --hdmi       HDMI screen only (default: the 3.5" TFT,
+#                                    HDMI off; osmo-rpi4-ecran tft|hdmi later)
 #
 # It downloads rpi4-apks.tar from the « pmos-image » release of
 # bbaranoff/osmo-operator (built by tools/osmo-pmos-rpi.sh), checks its sha256,
@@ -22,13 +27,19 @@
 set -eu
 
 NOEUD=""
+ECRAN=tft
+AUTOLOGIN=on
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--noeud|--node) [ $# -ge 2 ] || { echo "--noeud : il faut une adresse (http://IP:PORT)" >&2; exit 1; }
 			NOEUD="$2"; shift 2 ;;
 		--noeud=*|--node=*) NOEUD="${1#*=}"; shift ;;
+		--hdmi) ECRAN=hdmi; shift ;;
+		--tft) ECRAN=tft; shift ;;
+		--sans-autologin) AUTOLOGIN=off; shift ;;
+		--autologin) AUTOLOGIN=on; shift ;;
 		-h|--help) sed -n '2,20p' "$0" 2>/dev/null || true; exit 0 ;;
-		*) echo "option inconnue : $1 (seule --noeud ADRESSE existe)" >&2; exit 1 ;;
+		*) echo "option inconnue : $1 (--noeud ADRESSE, --tft, --hdmi, --sans-autologin)" >&2; exit 1 ;;
 	esac
 done
 
@@ -41,7 +52,7 @@ bon()    { printf '\033[0;32mOK\033[0m %s\n' "$*"; }
 arrete() { printf '\033[0;31mERREUR\033[0m %s\n' "$*" >&2; exit 1; }
 
 # ── where are we ─────────────────────────────────────────────────────────────
-[ "$(id -u)" = 0 ] || arrete "a lancer en root : curl -fsSL ... | sudo sh"
+[ "$(id -u)" = 0 ] || arrete "a lancer en root : wget -qO- ... | sudo sh"
 [ "$(uname -m)" = aarch64 ] || arrete "ce n'est pas un Raspberry Pi 4 en 64 bits (uname -m = $(uname -m))"
 . /etc/os-release 2>/dev/null || true
 [ "${ID:-}" = postmarketos ] || arrete "ce n'est pas postmarketOS (ID=${ID:-?}) : ecrire d'abord rpi4-phosh.img.xz sur la carte SD"
@@ -114,15 +125,12 @@ fi
 # ── /boot: the kernel the Pi firmware starts, the dtb, the overlay ──────────
 [ -x /usr/libexec/osmo-rpi4-boot ] && /usr/libexec/osmo-rpi4-boot
 [ -f /boot/overlays/c54x-tft35.dtbo ] || arrete "overlay /boot/overlays/c54x-tft35.dtbo absent apres l'installation"
-if ! grep -q '^dtoverlay=c54x-tft35' /boot/config.txt; then
-	# config.txt of the package not taken (edited by hand): the line, in [pi4]
-	if grep -q '^\[all\]' /boot/config.txt; then
-		sed -i 's/^\[all\]/dtoverlay=c54x-tft35\n[all]/' /boot/config.txt
-	else
-		echo 'dtoverlay=c54x-tft35' >> /boot/config.txt
-	fi
-	bon "dtoverlay=c54x-tft35 ajoute a /boot/config.txt"
-fi
+# the screen: the TFT (overlay + HDMI off: phoc crashes with both) or HDMI
+# alone (--hdmi); config.txt / cmdline.txt edited by hand are kept by apk,
+# osmo-rpi4-ecran puts the lines in them
+/usr/bin/osmo-rpi4-ecran "$ECRAN" >/dev/null || arrete "osmo-rpi4-ecran $ECRAN a echoue"
+bon "$(/usr/bin/osmo-rpi4-autologin "$AUTOLOGIN")"
+bon "ecran : $ECRAN ($(grep -o 'video=HDMI-A-1:d' /boot/cmdline.txt >/dev/null && echo 'HDMI coupe' || echo 'HDMI actif'))"
 grep -q '^kernel=Image' /boot/config.txt || arrete "/boot/config.txt ne demarre pas /boot/Image : a regarder avant de redemarrer"
 xxd -s 56 -l 4 /boot/Image 2>/dev/null | grep -q ARMd || [ "$(dd if=/boot/Image bs=1 skip=56 count=4 2>/dev/null)" = ARMd ] \
 	|| arrete "/boot/Image n'est pas un noyau arm64 : ne pas redemarrer, relancer le script"
@@ -154,5 +162,4 @@ echo "Fini. Redemarrer pour prendre le nouveau noyau et l'ecran :   sudo reboot"
 echo "Apres le redemarrage : ouvrir « Telephone c54x » (barre du bas), choisir le noeud"
 echo "(c54x.org ou le sien) et se connecter ; l'appli Telephone (GNOME Calls) appelle"
 echo "alors par ce noeud, et les SMS du noeud arrivent en notification."
-echo "Ecran tourne / brouille / tactile a l'envers : /boot/usercfg.txt, par ex."
-echo "  dtparam=rotate=180   dtparam=speed=16000000   dtparam=invx   dtparam=invy   dtparam=swapxy"
+echo "Ecran : osmo-rpi4-ecran tft (TFT 3.5\", HDMI coupe) ou osmo-rpi4-ecran hdmi, puis redemarrer."

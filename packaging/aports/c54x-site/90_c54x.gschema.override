@@ -2,4 +2,4 @@
 # c54x-modem), le noeud et les SMS (c54x-tel), le site, en tete de la barre de
 # Phosh (apres 01_postmarketos-ui-phosh, donc prioritaire).
 [sm.puri.phosh]
-favorites=['org.gnome.Calls.desktop', 'org.c54x.Tel.desktop', 'org.c54x.Site.desktop', 'sm.puri.Chatty.desktop', 'org.gnome.Contacts.desktop', 'org.mozilla.firefox-esr.desktop']
+favorites=['org.gnome.Calls.desktop', 'org.c54x.Tel.desktop', 'org.osmocom.NetworkMonitor.desktop', 'org.c54x.Site.desktop', 'sm.puri.Chatty.desktop', 'org.gnome.Contacts.desktop', 'org.mozilla.firefox-esr.desktop']

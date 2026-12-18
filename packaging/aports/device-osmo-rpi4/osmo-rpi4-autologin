@@ -1,0 +1,42 @@
+#!/bin/sh
+# osmo-rpi4-autologin on|off|etat - open the Phosh session of the user at boot,
+# without phrog's PIN screen (device-osmo-rpi4). On the real Pi the PIN keypad
+# of phrog did not take the mouse clicks: autologin is on by default.
+#   on   [initial_session] in /etc/phrog/greetd-config.toml (greetd runs it
+#        once per boot; the greeter comes back after a log out)
+#        + Phosh started unlocked (its lock screen took no click on the real
+#        Pi: only the clock showed): drop-in of mobi.phosh.Shell.service,
+#        « phosh --unlocked »
+#   off  without both, and /etc/c54x/sans-autologin so that the upgrades of
+#        the package do not put them back
+set -eu
+F=/etc/phrog/greetd-config.toml
+M=/etc/c54x/sans-autologin
+D=/etc/systemd/user/mobi.phosh.Shell.service.d
+[ -f "$F" ] || { echo "osmo-rpi4-autologin : pas de $F (greetd-phrog ?)" >&2; exit 1; }
+u="$(awk -F: '$3 == 10000 { print $1; exit }' /etc/passwd)"
+[ -n "$u" ] || u=user
+case "${1:-etat}" in
+on)
+	rm -f "$M"
+	if ! grep -q '^\[initial_session\]' "$F"; then
+		[ -f "$F.orig" ] || cp -p "$F" "$F.orig"
+		printf '\n[initial_session]\ncommand = "env WLR_LIBINPUT_NO_DEVICES=1 phosh-session"\nuser = "%s"\n' "$u" >> "$F"
+	fi
+	mkdir -p "$D"
+	printf '# osmo-rpi4-autologin: Phosh unlocked at start (device-osmo-rpi4)\n[Service]\nExecStart=\nExecStart=/usr/libexec/phosh --unlocked\n' \
+		> "$D/c54x-deverrouille.conf"
+	;;
+off)
+	mkdir -p /etc/c54x
+	: > "$M"
+	# the [initial_session] block: from its header to the next section
+	awk '/^\[initial_session\]/ { skip = 1; next } /^\[/ { skip = 0 } !skip' "$F" > "$F.tmp"
+	mv -f "$F.tmp" "$F"
+	rm -f "$D/c54x-deverrouille.conf"
+	rmdir "$D" 2>/dev/null || true
+	;;
+etat) ;;
+*) echo "usage : osmo-rpi4-autologin on|off|etat" >&2; exit 2 ;;
+esac
+if grep -q '^\[initial_session\]' "$F"; then echo "autologin : oui ($u)"; else echo "autologin : non"; fi

@@ -60,8 +60,8 @@ PASS="${OSMO_PMOS_PASSWORD:-147147}"
 DEVICE=osmo-rpi4
 # THE PACKAGES OF THE IMAGE, on top of Phosh and its extras. One list, easy to
 # extend (OSMO_RPI_EXTRA=foo,bar). Ours come from packaging/aports (OURS).
-OURS="osmo-e3372h c54x-site c54x-tel device-osmo-rpi4"
-RPI_EXTRA="device-osmo-rpi4-nonfree-firmware,osmo-e3372h,c54x-site,c54x-tel,pulseaudio-utils,modemmanager,usb-modeswitch,ppp,networkmanager-wwan,networkmanager-ppp,alsa-utils,socat,picocom,minicom,openssh-server"
+OURS="osmo-e3372h c54x-site c54x-tel device-osmo-rpi4 network-monitor"
+RPI_EXTRA="device-osmo-rpi4-nonfree-firmware,osmo-e3372h,c54x-site,c54x-tel,network-monitor,pulseaudio-utils,modemmanager,usb-modeswitch,ppp,networkmanager-wwan,networkmanager-ppp,alsa-utils,socat,picocom,minicom,openssh-server"
 [ -n "${OSMO_RPI_EXTRA:-}" ] && RPI_EXTRA="$RPI_EXTRA,$OSMO_RPI_EXTRA"
 INSTALL=1; REBUILD=0; INIT_ONLY=0
 for a in "$@"; do
@@ -181,7 +181,26 @@ sed -i "s/^pkgrel=.*/pkgrel=$((KREL + _rrel))/" "$KDIR/APKBUILD"
 ok "noyau : linux-postmarketos-stable-$(sed -n 's/^pkgver=//p' "$KDIR/APKBUILD")-r$((KREL + _rrel)) (le notre)"
 
 # ── our packages into pmaports ──────────────────────────────────────────────
+# network-monitor (the cellular monitor of the bench phone, as in the VM) is
+# built from its own repository: OSMO_NETMON_SRC, else the checkout next to
+# this one (../../network_monitoring), else a clone from GitHub. Version =
+# VERSION of network-monitor.py (as its build-apk.sh does).
+NETMON="${OSMO_NETMON_SRC:-$REPO/../../network_monitoring}"
+if [ ! -f "$NETMON/apk/APKBUILD" ]; then
+    NETMON="$WORK/network_monitoring"
+    if [ -d "$NETMON/.git" ]; then git -C "$NETMON" pull -q --ff-only || warn "network_monitoring : pull impossible"
+    else git clone -q --depth 1 https://github.com/bbaranoff/network_monitoring "$NETMON" || die "clone de network_monitoring"; fi
+fi
 for p in $OURS; do
+    if [ "$p" = network-monitor ]; then
+        dst="$PMAPORTS/osmo/$p"; rm -rf "$dst"; mkdir -p "$dst"
+        cp "$NETMON/apk/APKBUILD" "$NETMON/network-monitor.py" "$NETMON/org.osmocom.NetworkMonitor.desktop" \
+           "$NETMON/org.osmocom.NetworkMonitor.svg" "$NETMON/fonds/clair.jpg" "$NETMON/fonds/sombre.jpg" "$dst/" \
+            || die "sources de network-monitor ($NETMON)"
+        _nv="$(sed -n 's/^VERSION = "\(.*\)"/\1/p' "$dst/network-monitor.py")"
+        [ -n "$_nv" ] && sed -i "s/^pkgver=.*/pkgver=$_nv/" "$dst/APKBUILD"
+        continue
+    fi
     src="$REPO/packaging/aports/$p"; [ -d "$src" ] || die "paquet $p absent ($src)"
     # a device must sit in a known category of pmaports (main, community,
     # testing...): « testing », as the Pi devices were

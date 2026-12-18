@@ -18,6 +18,9 @@ picture-uri='file:///usr/share/backgrounds/gnome/adwaita-l.jxl'
 picture-uri-dark='file:///usr/share/backgrounds/gnome/adwaita-d.jxl'
 
 [org.gnome.desktop.screensaver]
+# no PIN to unlock: phrog/Phosh's PIN keypad does not take the mouse clicks
+# (real Pi); Phosh starts locked, swipe up to unlock
+lock-enabled=false
 picture-options='zoom'
 picture-uri='file:///usr/share/backgrounds/gnome/adwaita-l.jxl'
 primary-color='#3071AE'
@@ -30,6 +33,8 @@ picture-uri='file:///usr/share/backgrounds/gnome/adwaita-l.jxl'
 
 [org.gnome.desktop.interface]
 color-scheme='prefer-dark'
+# the 3.5" TFT (320 pixels wide, phoc at scale 1): smaller text (real Pi)
+text-scaling-factor=0.8
 gtk-theme='Adwaita'
 icon-theme='Adwaita'
 show-battery-percentage=false
@@ -58,3 +63,6 @@ shell-layout='device'
 
 [mobi.phosh.osk]
 osk-features=['key-indicator']
+
+[sm.puri.phosh.lockscreen]
+require-unlock=false

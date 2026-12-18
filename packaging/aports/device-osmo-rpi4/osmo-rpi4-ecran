@@ -1,0 +1,37 @@
+#!/bin/sh
+# osmo-rpi4-ecran tft|hdmi|etat - the screen of the Pi 4 (device-osmo-rpi4).
+#   tft   the Waveshare 3.5" SPI TFT (default of the image): dtoverlay=c54x-tft35
+#         in /boot/config.txt, HDMI off on the kernel command line
+#         (video=HDMI-A-1:d video=HDMI-A-2:d: phoc crashes with HDMI + SPI)
+#   hdmi  HDMI only: no overlay, HDMI on
+# Takes effect at the next boot. Idempotent.
+set -eu
+C=/boot/config.txt
+L=/boot/cmdline.txt
+VID="video=HDMI-A-1:d video=HDMI-A-2:d"
+[ -f "$C" ] && [ -f "$L" ] || { echo "osmo-rpi4-ecran : /boot non monte ?" >&2; exit 1; }
+etat() {
+	if grep -q '^dtoverlay=c54x-tft35' "$C"; then echo tft; else echo hdmi; fi
+}
+case "${1:-etat}" in
+tft)
+	if ! grep -q '^dtoverlay=c54x-tft35' "$C"; then
+		if grep -q '^#dtoverlay=c54x-tft35' "$C"; then
+			sed -i 's/^#dtoverlay=c54x-tft35/dtoverlay=c54x-tft35/' "$C"
+		elif grep -q '^\[all\]' "$C"; then
+			sed -i 's/^\[all\]/dtoverlay=c54x-tft35\n[all]/' "$C"
+		else
+			echo 'dtoverlay=c54x-tft35' >> "$C"
+		fi
+	fi
+	grep -q 'video=HDMI-A-1:d' "$L" || sed -i "1s/\$/ $VID/" "$L"
+	;;
+hdmi)
+	sed -i 's/^dtoverlay=c54x-tft35/#dtoverlay=c54x-tft35/' "$C"
+	sed -i 's/ *video=HDMI-A-[12]:d//g' "$L"
+	;;
+etat) etat; exit 0 ;;
+*) echo "usage : osmo-rpi4-ecran tft|hdmi|etat" >&2; exit 2 ;;
+esac
+sync
+echo "ecran : $(etat) (au prochain demarrage)"
