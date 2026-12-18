@@ -9,9 +9,16 @@ ConditionPathExists=/opt/GSM/firmware/board/compal_e88/layer1.highram.bin
 Type=oneshot
 RemainAfterExit=yes
 Environment="ENCRYPTION=a5 1"
+# osmo-all et le banc sont en « set -u » : sans HOME, « HOME: unbound variable »
+# (le mobile lit /root/.osmocom/bb/mobile.cfg)
+Environment=HOME=/root
+# osmo-ggsn et osmo-sgsn ne sont pas portes sur le Pi : pas de GPRS
+Environment=CORE_GPRS=0
+Environment=MODEM_GPRS=0
 ExecStart=/usr/bin/c54x-noeud start
 ExecStop=/usr/bin/c54x-noeud stop
-TimeoutStartSec=300
+# le premier demarrage du Pi (DSP, ARM emules, HLR...) depasse 5 minutes
+TimeoutStartSec=600
 
 [Install]
 WantedBy=multi-user.target

@@ -1,0 +1,10 @@
+#!/usr/sbin/nft -f
+# c54x-noeud-pi : le lien avec c54x.org (tunnel WireGuard « c54x », desactive
+# par defaut : c54x-noeud c54x-org on). SIP et RTP d'Asterisk ouverts au seul
+# tunnel, depuis son reseau 10.99.0.0/24 : jamais hors du LAN ou du tunnel.
+table inet filter {
+	chain input {
+		iifname "c54x" ip saddr 10.99.0.0/24 udp dport 5060 accept comment "c54x.org : SIP par le tunnel"
+		iifname "c54x" ip saddr 10.99.0.0/24 udp dport 30000-30199 accept comment "c54x.org : RTP par le tunnel"
+	}
+}

@@ -18,6 +18,6 @@ udevadm control --reload >/dev/null 2>&1
 mkdir -p /etc/c54x
 mkdir -p -m 1777 /var/log/osmocom
 # les configurations du banc rendues, ramenees a A5/1 (jamais A5/0)
-/usr/bin/c54x-noeud a51 2>/dev/null
+HOME="${HOME:-/root}" /usr/bin/c54x-noeud a51 2>/dev/null
 echo "c54x-noeud-pi : une fois, sudo c54x-noeud preparer (firmware de la couche 1), puis le noeud demarre a chaque boot ; c54x-tel : « Le noeud de ce Pi (127.0.0.1) » ; vers les vrais mobiles : appairer le telephone (Bluetooth), puis sudo c54x-smartphone ajouter" >&2
 exit 0

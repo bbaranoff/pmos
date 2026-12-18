@@ -1,0 +1,210 @@
+diff --git a/configs/mobile.cfg b/configs/mobile.cfg
+index cd2c0af..81afd6b 100644
+--- a/configs/mobile.cfg
++++ b/configs/mobile.cfg
+@@ -118,7 +118,6 @@ gsmtap
+  lchan pacch
+  lchan cbch
+  lchan pdch
+- lchan pttch
+  lchan tch/f
+  lchan tch/h
+  category gprs dl-unknown
+diff --git a/install_configs b/install_configs
+index 993e78b..f262bb3 100755
+--- a/install_configs
++++ b/install_configs
+@@ -38,6 +38,10 @@ rendu() {
+ etranger() {   # etranger FILE [its path for dpkg]
+     local f=$1 h p d="${2:-$1}"
+     grep -qE '__[A-Z0-9_]+__' "$f" 2>/dev/null && return 0
++    # [2026-12-18] apk (postmarketOS): the stock file of a package, as /lib/apk/db/installed has it
++    if [ -r "$DESTDIR/lib/apk/db/installed" ] && ! command -v dpkg-query >/dev/null 2>&1; then
++        APK_DB_INSTALLED="$DESTDIR/lib/apk/db/installed" python3 "$TREE/lib/apk-d-origine" "$f" "$d" 2>/dev/null; return $?
++    fi
+     h="$(md5sum "$f" 2>/dev/null | cut -d' ' -f1)"; [ -n "$h" ] || return 1
+     p="$(dpkg-query -S "$d" 2>/dev/null | head -1 | cut -d: -f1 | cut -d, -f1)"; [ -n "$p" ] || return 1
+     dpkg-query -W -f='${Conffiles}\n' "$p" 2>/dev/null | grep -qF " $d $h"
+diff --git a/lib/apk-d-origine b/lib/apk-d-origine
+new file mode 100755
+index 0000000..7befe9a
+--- /dev/null
++++ b/lib/apk-d-origine
+@@ -0,0 +1,58 @@
++#!/usr/bin/python3
++# apk-d-origine FICHIER [CHEMIN] - 0 quand FICHIER est le fichier d'origine d'un paquet apk
++# (Alpine, postmarketOS), tel que le paquet l'a pose : son sha1 est celui que
++# /lib/apk/db/installed garde pour lui (Z:Q1...). 1 sinon (fichier d'aucun
++# paquet, ou modifie). CHEMIN : sa place dans la base, quand FICHIER est
++# sous un prefixe (DESTDIR). Ce que dpkg-query --Conffiles donne sous Debian :
++# install_configs et lib/gabarits.sh remplacent alors le fichier d'usine
++# (asterisk-sample-config : pjsip.conf, extensions.conf, modules.conf...) par
++# celui du banc, et gardent un fichier edite a la main.
++import base64
++import hashlib
++import os
++import sys
++
++DB = os.environ.get("APK_DB_INSTALLED", "/lib/apk/db/installed")
++
++
++def somme_apk(chemin):
++    rel = os.path.normpath(chemin).lstrip("/")
++    rep, nom = os.path.split(rel)
++    f_rep = f_nom = None
++    try:
++        with open(DB, encoding="utf-8", errors="replace") as db:
++            for ligne in db:
++                ligne = ligne.rstrip("\n")
++                if not ligne:
++                    f_rep = f_nom = None
++                elif ligne.startswith("F:"):
++                    f_rep, f_nom = ligne[2:], None
++                elif ligne.startswith("R:"):
++                    f_nom = ligne[2:]
++                elif ligne.startswith("Z:") and f_rep == rep and f_nom == nom:
++                    return ligne[2:]
++    except OSError:
++        pass
++    return None
++
++
++def main():
++    if len(sys.argv) not in (2, 3):
++        print("usage : apk-d-origine FICHIER [CHEMIN]", file=sys.stderr)
++        return 2
++    z = somme_apk(sys.argv[-1])
++    if not z or len(z) < 3:
++        return 1
++    try:
++        with open(sys.argv[1], "rb") as f:
++            donnees = f.read()
++    except OSError:
++        return 1
++    algo = {"Q1": hashlib.sha1, "Q2": hashlib.sha256}.get(z[:2])
++    if algo is None:
++        return 1
++    return 0 if base64.b64encode(algo(donnees).digest()).decode() == z[2:] else 1
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/lib/gabarits.sh b/lib/gabarits.sh
+index 86569b2..92c9b90 100755
+--- a/lib/gabarits.sh
++++ b/lib/gabarits.sh
+@@ -514,6 +514,10 @@ gab_fichiers() {   # every file rendered, by name
+ gab_etranger() {   # gab_etranger FILE
+     local f=$1 h p
+     grep -qE '__[A-Z0-9_]+__' "$f" 2>/dev/null && return 0
++    # [2026-12-18] apk (postmarketOS): the stock file of a package, as /lib/apk/db/installed has it
++    if [ -r /lib/apk/db/installed ] && ! command -v dpkg-query >/dev/null 2>&1; then
++        python3 "$(dirname "${BASH_SOURCE[0]}")/apk-d-origine" "$f" 2>/dev/null; return $?
++    fi
+     command -v dpkg-query >/dev/null 2>&1 || return 1
+     h="$(md5sum "$f" 2>/dev/null | cut -d' ' -f1)"; [ -n "$h" ] || return 1
+     p="$(dpkg-query -S "$f" 2>/dev/null | head -1 | cut -d: -f1 | cut -d, -f1)"; [ -n "$p" ] || return 1
+diff --git a/operateur/cfgs/mobile_group1.cfg b/operateur/cfgs/mobile_group1.cfg
+index 4776fe6..f0378b6 100644
+--- a/operateur/cfgs/mobile_group1.cfg
++++ b/operateur/cfgs/mobile_group1.cfg
+@@ -117,7 +117,6 @@ gsmtap
+  lchan pacch
+  lchan cbch
+  lchan pdch
+- lchan pttch
+  lchan tch/f
+  lchan tch/h
+  category gprs dl-unknown
+diff --git a/operateur/run_modules/21-abonnes-hlr.sh b/operateur/run_modules/21-abonnes-hlr.sh
+index 3998676..1c05497 100755
+--- a/operateur/run_modules/21-abonnes-hlr.sh
++++ b/operateur/run_modules/21-abonnes-hlr.sh
+@@ -17,8 +17,37 @@ MOD_ENABLED_IF[abonnes-hlr]='[ "${NO_OSMO_START:-0}" != 1 ]'
+ _abo_mcc() { printf '%s\n' "${MCC:-$(core_cfg_field "$(core_cfg osmo-msc)" '^[[:space:]]*network country code[[:space:]]' 4 001)}"; }
+ _abo_mnc() { printf '%s\n' "${MNC:-$(core_cfg_field "$(core_cfg osmo-msc)" '^[[:space:]]*mobile network code[[:space:]]' 4 01)}"; }
+ 
+-_abo_imsi() { printf '%s%s%04d%06d\n' "$(_abo_mcc)" "$(_abo_mnc)" "$OPERATOR_ID" "$1"; }
+-_abo_ki()   { printf '00112233445566778899aabbccdd%02x%02x\n' "$1" "$OPERATOR_ID"; }
++# [2026-12-18] MS 1 IS THE SIM OF THE BENCH'S MOBILE: its IMSI and its Ki are read in the
++# mobile.cfg the mobile really reads (ABO_MOBILE_CFG: ~/.osmocom/bb/mobile.cfg of root, the file
++# osmo-all gives to « mobile -c »), not recomputed here: the HLR and the SIM come from ONE source.
++# Recomputed, they drifted apart (another OPERATOR_ID, a mobile.cfg rendered elsewhere): SRES
++# mismatch, LU reject ILLEGAL_MS. The other MS (N_MS > 1) keep the plan's formula.
++# The Ki is never printed: only compared.
++: "${ABO_MOBILE_CFG:=${OSMO_ALL_MOBILE_CFG:-${HOME:-/root}/.osmocom/bb/mobile.cfg}}"
++_abo_cfg_imsi() {
++    awk '$1 == "imsi" && length($2) == 15 && $2 ~ /^[0-9]+$/ { print $2; exit }' "$ABO_MOBILE_CFG" 2>/dev/null
++}
++_abo_cfg_ki() {
++    awk '$1 == "ki" && $2 == "comp128" && NF == 18 { k = ""; for (i = 3; i <= NF; i++) k = k $i
++         if (k ~ /^[0-9a-fA-F]+$/ && length(k) == 32) print tolower(k); exit }' "$ABO_MOBILE_CFG" 2>/dev/null
++}
++_abo_imsi() {
++    local v=""
++    [ "$1" = 1 ] && v="$(_abo_cfg_imsi)"
++    [ -n "$v" ] && { printf '%s\n' "$v"; return 0; }
++    printf '%s%s%04d%06d\n' "$(_abo_mcc)" "$(_abo_mnc)" "$OPERATOR_ID" "$1"
++}
++_abo_ki() {
++    local v=""
++    [ "$1" = 1 ] && v="$(_abo_cfg_ki)"
++    [ -n "$v" ] && { printf '%s\n' "$v"; return 0; }
++    printf '00112233445566778899aabbccdd%02x%02x\n' "$1" "$OPERATOR_ID"
++}
++# the Ki the HLR holds for IMSI (lower case, nothing when none): « subscriber ... show » (KI=...)
++_abo_ki_now() {
++    core_vty_ask "$HLR_VTY_PORT" "enable" "subscriber imsi $1 show" 2>/dev/null \
++        | sed -n 's/.*KI=\([0-9a-fA-F]\{32\}\).*/\1/p' | head -1 | tr 'A-F' 'a-f'
++}
+ 
+ _abo_node() {
+     local n="${OSMO_WAN_NODE:-${WAN_NODE_ID:-}}"
+@@ -61,9 +90,14 @@ _abo_msisdn_now() {
+ }
+ 
+ mod_abonnes_hlr_status() {
+-    local imsi; imsi="$(_abo_imsi "$N_MS")"
++    local imsi m
++    imsi="$(_abo_imsi "$N_MS")"
+     _abo_present "$imsi" || return 1
+-    [ "$(_abo_msisdn_now "$imsi")" = "$(_abo_msisdn "$N_MS")" ]
++    [ "$(_abo_msisdn_now "$imsi")" = "$(_abo_msisdn "$N_MS")" ] || return 1
++    # [2026-12-18] present is not enough: a row left with another key is provisioned again
++    for m in $(seq 1 "$N_MS"); do
++        [ "$(_abo_ki_now "$(_abo_imsi "$m")")" = "$(_abo_ki "$m")" ] || return 1
++    done
+ }
+ 
+ mod_abonnes_hlr_start() {
+@@ -78,9 +112,15 @@ mod_abonnes_hlr_start() {
+     done
+     cmds+=("exit")
+     mod_say "provisionnement de $N_MS abonné(s), nœud $(_abo_node), opérateur $OPERATOR_ID, PLMN $(_abo_mcc)-$(_abo_mnc) — MSISDN $(_abo_msisdn 1)..$(_abo_msisdn "$N_MS")"
+-    core_vty_ask "$HLR_VTY_PORT" "${cmds[@]}" || {
++    if [ -n "$(_abo_cfg_ki)" ]; then mod_say "MS 1 : IMSI et Ki de $ABO_MOBILE_CFG (la SIM du mobile)"
++    else mod_say "MS 1 : pas d'IMSI/Ki lisibles dans $ABO_MOBILE_CFG : formule du plan"; fi
++    core_vty_ask "$HLR_VTY_PORT" "${cmds[@]}" >/dev/null || {
+         mod_hint "vérifiez le VTY : socat STDIO TCP:127.0.0.1:$HLR_VTY_PORT,crlf"
+         mod_fail "le dialogue VTY avec le HLR n'a rien retourné"; return $MOD_RC_FAIL; }
++    # a new key: the VLR forgets the subscriber, else it authenticates him with tuples of the old one
++    local e=("enable")
++    for m in $(seq 1 "$N_MS"); do e+=("subscriber imsi $(_abo_imsi "$m") expire"); done
++    core_vty_ask "${MSC_VTY_PORT:-4254}" "${e[@]}" >/dev/null 2>&1 || true
+     mod_ok
+ }
+ 
+@@ -90,6 +130,13 @@ mod_abonnes_hlr_wait() {
+         mod_hint "essayez à la main : subscriber imsi $imsi show (VTY $HLR_VTY_PORT) ; base = $HLR_DB"
+         return $MOD_RC_FAIL
+     fi
++    # the key of MS 1 in the HLR is the one of the SIM of the mobile (compared, never printed)
++    imsi="$(_abo_imsi 1)"
++    if [ "$(_abo_ki_now "$imsi")" != "$(_abo_ki 1)" ]; then
++        mod_hint "comparez les empreintes : la Ki de $ABO_MOBILE_CFG et celle du HLR (subscriber imsi $imsi show)"
++        mod_fail "la Ki du HLR pour $imsi n'est pas celle de la SIM du mobile"
++        return $MOD_RC_FAIL
++    fi
+     mod_ok
+ }
+ 

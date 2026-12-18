@@ -8,6 +8,11 @@
 #                         github.com/bbaranoff/firmware), les configurations du banc
 #   c54x-noeud start      le banc (osmo-all $OSMO_ALL_ARGS), A5/1 impose
 #   c54x-noeud stop | status | attach
+#   c54x-noeud c54x-org on ADRESSE | off | etat
+#                         le lien avec c54x.org par WireGuard (desactive par defaut) :
+#                         on : cle du Pi (/etc/wireguard/c54x.key), tunnel c54x vers
+#                         159.173.149.243:51820 avec ADRESSE (10.99.0.N, donnee par
+#                         l'admin), affiche la cle publique a lui donner
 # Le telephone de l'utilisateur comme ligne vers les vrais mobiles (Bluetooth
 # mains-libres, chan_mobile) : c54x-smartphone ajouter.
 #
@@ -17,14 +22,28 @@
 #     des configurations, « a51 » d'osmo-all (MSC et BSC en A5/1, authentification
 #     exigee), et toute ligne « encryption » des fichiers du MSC/BSC ramenee a a5 1 ;
 #   - SIP jamais hors du Pi/LAN : Asterisk et osmo-sip-connector se parlent sur
-#     127.0.0.1, le pare-feu de postmarketOS (nftables, policy drop) n'ouvre pas
-#     5060 ; osmo-web n'ecoute que sur 127.0.0.1.
+#     127.0.0.1, le pare-feu de postmarketOS (nftables, policy drop) n'ouvre
+#     5060 qu'au tunnel c54x (61_c54x-org.nft, quand c54x-org est monte) ;
+#     osmo-web et l'AMI (5038) n'ecoutent que sur 127.0.0.1.
 set -uo pipefail
 CONF=/etc/c54x/noeud-pi.conf
 OSMO_ALL_ARGS="--rom-free pbx a51"
+C54X_BURST=0
 [ -r "$CONF" ] && . "$CONF"
 export GSM_ROOT="${GSM_ROOT:-/opt/GSM}"
 export ENCRYPTION="a5 1"
+# osmo-all et le banc sont en « set -u » : sans HOME (service systemd), « HOME: unbound
+# variable ». Le mobile lit /root/.osmocom/bb/mobile.cfg.
+export HOME="${HOME:-/root}"
+# osmo-ggsn et osmo-sgsn ne sont pas portes sur le Pi
+export CORE_GPRS="${CORE_GPRS:-0}" MODEM_GPRS="${MODEM_GPRS:-0}"
+# le HLR provisionne la SIM du mobile depuis le fichier que le mobile lit (meme IMSI, meme Ki)
+export ABO_MOBILE_CFG="${ABO_MOBILE_CFG:-$HOME/.osmocom/bb/mobile.cfg}"
+# la fenetre d'observation « burst » (gsm_sniff.py) prend 55 % d'un coeur du Pi et le
+# mobile ne s'accroche pas tant qu'elle tourne : sans elle (C54X_BURST=1 pour l'avoir)
+[ "$C54X_BURST" = 1 ] || export CALYPSO_GSM_SNIFF=/nonexistent/gsm_sniff-desactive-par-c54x-noeud
+WG_CONF=/etc/wireguard/c54x.conf WG_KEY=/etc/wireguard/c54x.key
+WG_SERVEUR=159.173.149.243:51820 WG_SERVEUR_CLE=znSNoSr/0bpupJKRTm0Kwf2WBqEulxPggssOp8l18jQ=
 FW="$GSM_ROOT/firmware/board/compal_e88/layer1.highram.bin"
 dire() { printf 'c54x-noeud : %s\n' "$*" >&2; }
 [ "$(id -u)" = 0 ] || { dire "a lancer en root (sudo c54x-noeud ${1:-})"; exit 1; }
@@ -56,6 +75,95 @@ pbx_smartphone() {
 	return 0
 }
 
+# Asterisk : les fichiers de base (asterisk.conf... : asterisk-sample-config), l'AMI sur
+# 127.0.0.1 pour le modem AT du banc (manager.conf, a la place de celui d'usine qui
+# la desactive), le lien c54x.org (inclus, n'agit que par le tunnel), le tout a asterisk
+pbx_base() {
+	local d=/etc/asterisk m=/etc/asterisk/manager.conf i
+	[ -d "$d" ] || return 0
+	if [ ! -f "$m" ] || python3 /opt/GSM/operator/lib/apk-d-origine "$m" 2>/dev/null; then
+		[ -f "$m" ] && cp -p "$m" "$m.avant-c54x"
+		install -m 640 /usr/share/c54x-noeud/manager.conf "$m"
+	fi
+	# (pas d'include quand le pair est deja ecrit a la main dans le fichier)
+	if [ -f "$d/pjsip.conf" ] && ! grep -qxF '[wan_n1_op1]' "$d/pjsip.conf"; then
+		i='#include "pjsip_c54x_org.conf"'
+		grep -qxF "$i" "$d/pjsip.conf" || printf '\n; c54x-noeud-pi : le lien avec c54x.org (tunnel WireGuard)\n%s\n' "$i" >> "$d/pjsip.conf"
+	fi
+	if [ -f "$d/extensions.conf" ] && ! grep -q '^exten => _11X\.,' "$d/extensions.conf"; then
+		i='#include "extensions_c54x_org.conf"'
+		grep -qxF "$i" "$d/extensions.conf" || printf '\n; c54x-noeud-pi : vers c54x.org (tunnel WireGuard)\n%s\n' "$i" >> "$d/extensions.conf"
+	fi
+	chown -R asterisk:asterisk "$d" 2>/dev/null
+	chmod 640 "$d"/manager*.conf 2>/dev/null
+	return 0
+}
+
+# osmo-sip-connector avec le noeud : « pbx » d'osmo-all le lance apres Asterisk ; s'il
+# n'est pas la (une etape du PBX en echec), il est demarre ici
+sip_connector() {
+	local i
+	pgrep -f '^(/[^ ]*/)?osmo-sip-connector( |$)' >/dev/null 2>&1 && return 0
+	dire "osmo-sip-connector absent apres osmo-all : demarrage"
+	osmocom start sip-connector >/dev/null 2>&1 || systemctl start osmo-sip-connector >/dev/null 2>&1
+	for i in $(seq 20); do
+		pgrep -f '^(/[^ ]*/)?osmo-sip-connector( |$)' >/dev/null 2>&1 && return 0
+		sleep 0.5
+	done
+	dire "osmo-sip-connector ne demarre pas : journalctl -u osmo-sip-connector"
+	return 1
+}
+
+# le lien avec c54x.org par WireGuard : desactive par defaut, la cle privee ne quitte pas le Pi
+c54x_org() {
+	case "${1:-etat}" in
+	on)
+		local a="${2:-}"
+		case "$a" in
+			10.99.0.*/*) ;;
+			10.99.0.*) a="$a/24" ;;
+			*) dire "c54x-org on ADRESSE : l'adresse du Pi dans le tunnel, 10.99.0.N (donnee par l'admin de c54x.org)"; return 2 ;;
+		esac
+		command -v wg >/dev/null 2>&1 || { dire "wg absent (paquet wireguard-tools)"; return 1; }
+		install -d -m 700 /etc/wireguard
+		if [ ! -s "$WG_KEY" ]; then
+			( umask 077; wg genkey > "$WG_KEY" ) || { dire "cle WireGuard non creee"; return 1; }
+		fi
+		chmod 600 "$WG_KEY"
+		( umask 077; cat > "$WG_CONF" <<EOF
+# /etc/wireguard/c54x.conf - le lien avec c54x.org (c54x-noeud c54x-org on|off|etat).
+# La cle privee est dans $WG_KEY (0600), chargee au montage.
+[Interface]
+Address = $a
+PostUp = wg set %i private-key $WG_KEY
+
+[Peer]
+PublicKey = $WG_SERVEUR_CLE
+Endpoint = $WG_SERVEUR
+AllowedIPs = 10.99.0.0/24
+PersistentKeepalive = 25
+EOF
+		) || { dire "$WG_CONF non ecrit"; return 1; }
+		systemctl enable wg-quick@c54x >/dev/null 2>&1
+		systemctl restart wg-quick@c54x || { dire "wg-quick@c54x ne demarre pas : journalctl -u wg-quick@c54x"; return 1; }
+		dire "tunnel c54x monte ($a) ; cle publique du Pi, a donner a l'admin de c54x.org :"
+		wg pubkey < "$WG_KEY"
+		;;
+	off)
+		systemctl disable --now wg-quick@c54x >/dev/null 2>&1
+		dire "tunnel c54x arrete et desactive (configuration et cle gardees : c54x-org on ADRESSE pour le remonter)"
+		;;
+	etat|status)
+		if systemctl is-active -q wg-quick@c54x 2>/dev/null; then dire "tunnel c54x : actif"
+		elif [ -f "$WG_CONF" ]; then dire "tunnel c54x : configure, arrete"
+		else dire "tunnel c54x : non configure (c54x-noeud c54x-org on ADRESSE)"; fi
+		[ -s "$WG_KEY" ] && echo "cle publique du Pi : $(wg pubkey < "$WG_KEY")"
+		wg show c54x 2>/dev/null | grep -E 'endpoint|latest handshake|transfer' || true
+		;;
+	*) dire "c54x-org on ADRESSE | off | etat"; return 2 ;;
+	esac
+}
+
 # les options d'osmo-all : jamais --no-rom sans a51, toujours a51
 args() {
 	local a out=""
@@ -75,6 +183,7 @@ preparer)
 	fi
 	/opt/GSM/operator/install_configs --auto || true
 	a51_fichiers
+	pbx_base
 	dire "pret : systemctl start c54x-noeud (ou c54x-noeud start)"
 	;;
 start)
@@ -83,8 +192,10 @@ start)
 	[ -e /proc/net/sctp ] || { dire "pas de SCTP dans ce noyau : le reseau Osmocom (M3UA) ne peut pas demarrer"; exit 1; }
 	/opt/GSM/operator/install_configs --auto >/dev/null 2>&1 || true
 	a51_fichiers
+	pbx_base
 	# shellcheck disable=SC2046
 	osmo-all $(args) || exit $?
+	case " $(args) " in *" pbx "*) sip_connector ;; esac
 	pbx_smartphone
 	;;
 stop)
@@ -101,9 +212,11 @@ status)
 a51)	# (paquet) les configurations du banc, en A5/1
 	/opt/GSM/operator/install_configs --auto >/dev/null 2>&1 || true
 	a51_fichiers
+	pbx_base
 	pbx_smartphone
 	;;
 attach) exec osmo-all attach ;;
--h|--help|help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//' ;;
-*) dire "commande inconnue : $1 (preparer, start, stop, status, attach)"; exit 2 ;;
+c54x-org) shift; c54x_org "$@"; exit $? ;;
+-h|--help|help) sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//' ;;
+*) dire "commande inconnue : $1 (preparer, start, stop, status, attach, c54x-org)"; exit 2 ;;
 esac

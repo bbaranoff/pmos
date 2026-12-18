@@ -15,11 +15,16 @@
 # d'osmo-operator : osmo-phonesim-banc (c54x-modem-banc.service) joue le modem
 # AT, c54x-modem-pty le met sur la pty BSD /dev/ttyp0 (CONFIG_LEGACY_PTYS, deja
 # dans le noyau : pas de module) que 60-c54x-modem.rules donne a MM.
+# Asterisk complet (asterisk-sample-config : asterisk.conf...), l'AMI sur
+# 127.0.0.1 (manager.conf, pour le modem AT) ; osmo-sip-connector demarre avec le
+# noeud ; sans GPRS (CORE_GPRS=0, MODEM_GPRS=0) ni fenetre « burst » (C54X_BURST).
+# Le lien avec c54x.org par WireGuard, desactive par defaut : c54x-noeud c54x-org
+# on 10.99.0.N (cle privee generee sur le Pi, jamais dans le paquet).
 # Hors paquet, a la demande : la ROM TI du DSP (dspcon --dl-rom-web ; la ROM
 # libre est dans c54x-exe) et le firmware (qosmocon --dl-l1-web).
 pkgname=c54x-noeud-pi
 pkgver=0.1.0
-pkgrel=3
+pkgrel=4
 pkgdesc="c54x.org : le noeud GSM du Pi (le banc operator-dsp, osmo-web local)"
 url="https://c54x.org"
 arch="aarch64 x86_64"
@@ -41,6 +46,9 @@ depends="
 	osmo-sip-connector
 	asterisk
 	asterisk-mobile
+	asterisk-sample-config
+	wireguard-tools
+	wireguard-tools-systemd
 	bluez
 	bluez-deprecated
 	pulseaudio-utils
@@ -72,6 +80,10 @@ source="
 	c54x-modem-banc.service
 	c54x-modem-pty.service
 	c54x-modem.rules
+	manager.conf
+	pjsip_c54x_org.conf
+	extensions_c54x_org.conf
+	61_c54x-org.nft
 	osmo-phonesim-banc-$_phonesim.py::https://raw.githubusercontent.com/bbaranoff/osmo-operator/$_phonesim/tools/osmo-phonesim-banc.py
 	"
 
@@ -105,6 +117,14 @@ package() {
 		"$pkgdir"/usr/lib/systemd/system/c54x-modem-pty.service
 	install -Dm644 "$srcdir"/c54x-modem.rules \
 		"$pkgdir"/usr/lib/udev/rules.d/60-c54x-modem.rules
+	# Asterisk : l'AMI sur 127.0.0.1 (pose par c54x-noeud a la place du
+	# manager.conf d'asterisk-sample-config) ; le lien c54x.org (inclus par
+	# c54x-noeud, n'agit que par le tunnel WireGuard c54x : c54x-noeud c54x-org)
+	install -Dm644 "$srcdir"/manager.conf "$pkgdir"/usr/share/c54x-noeud/manager.conf
+	install -Dm644 "$srcdir"/pjsip_c54x_org.conf "$pkgdir"/etc/asterisk/pjsip_c54x_org.conf
+	install -Dm644 "$srcdir"/extensions_c54x_org.conf \
+		"$pkgdir"/etc/asterisk/extensions_c54x_org.conf
+	install -Dm644 "$srcdir"/61_c54x-org.nft "$pkgdir"/etc/nftables.d/61_c54x-org.nft
 	# la marque que c54x-tel lit pour proposer « Le noeud de ce Pi »
 	install -Dm644 /dev/null "$pkgdir"/etc/c54x/noeud-local
 }

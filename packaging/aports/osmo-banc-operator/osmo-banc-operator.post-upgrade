@@ -1,5 +1,13 @@
 #!/bin/sh
 # les configurations du banc a leur place (/etc/osmocom, /etc/asterisk), rendues
 # avec leurs valeurs par defaut ; un fichier modifie a la main est garde
+# (apk lance ce script sans HOME : bench.env est en « set -u »)
+export HOME="${HOME:-/root}"
 /opt/GSM/operator/install_configs --auto >&2 || true
+# « lchan pttch » fait refuser sa configuration au mobile osmocom-bb du Pi : retiree
+# aussi des mobile*.cfg deja poses (gardes par install_configs --auto)
+for f in /root/.osmocom/bb/mobile*.cfg /home/*/.osmocom/bb/mobile*.cfg; do
+	[ -f "$f" ] && grep -qE '^[[:space:]]*lchan pttch[[:space:]]*$' "$f" \
+		&& sed -i '/^[[:space:]]*lchan pttch[[:space:]]*$/d' "$f"
+done
 exit 0

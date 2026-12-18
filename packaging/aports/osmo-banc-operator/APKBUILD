@@ -4,7 +4,7 @@
 pkgname=osmo-banc-operator
 pkgver=0.1_git20261218
 _commit=ddb564764c04ad868f55812bc2ffc573da3a9fa6
-pkgrel=0
+pkgrel=1
 pkgdesc="Banc GSM : le reseau Osmocom du banc (configurations, lanceur operator/osmocom)"
 url="https://github.com/bbaranoff/operator"
 arch="noarch"
@@ -12,13 +12,27 @@ license="GPL-3.0-or-later"
 options="!check !fhs"
 install="$pkgname.post-install $pkgname.post-upgrade"
 depends="bash coreutils procps-ng iproute2 grep sed gawk findutils util-linux python3 py3-numpy tmux socat osmo-banc-pbx"
-source="operator-$_commit.tar.gz::https://github.com/bbaranoff/operator/archive/$_commit.tar.gz"
+# c54x-noeud-pi.patch (2026-12-18, valide sur le vrai Pi) : sans « lchan pttch »
+# dans les mobile*.cfg (le mobile osmocom-bb du Pi refuse sa configuration) ;
+# le HLR prend l'IMSI et la Ki de MS 1 dans le mobile.cfg que lit le mobile (une
+# seule source : plus de SRES faux, ILLEGAL_MS) et reprovisionne une Ki qui
+# differe ; install_configs reconnait sous apk un fichier d'usine
+# (asterisk-sample-config) comme dpkg le fait sous Debian (lib/apk-d-origine).
+source="operator-$_commit.tar.gz::https://github.com/bbaranoff/operator/archive/$_commit.tar.gz
+	c54x-noeud-pi.patch
+	"
 builddir="$srcdir/operator-$_commit"
 
 package() {
 	mkdir -p "$pkgdir"/opt/GSM/operator "$pkgdir"/usr/bin
 	tar --exclude=./debian --exclude=./dist --exclude=./.github --exclude=./.gitignore \
 		-cf - . | tar -C "$pkgdir"/opt/GSM/operator -xf -
+	chmod 755 "$pkgdir"/opt/GSM/operator/lib/apk-d-origine
+	# aucune ligne « lchan pttch » nulle part (le mobile du Pi refuse sa configuration)
+	find "$pkgdir"/opt/GSM/operator -name 'mobile*.cfg' -exec sed -i '/^[[:space:]]*lchan pttch[[:space:]]*$/d' {} +
+	if grep -rqs --include='mobile*.cfg' 'lchan pttch' "$pkgdir"/opt/GSM/operator; then
+		error "lchan pttch reste dans un mobile*.cfg"; return 1
+	fi
 	ln -s /opt/GSM/operator/operator "$pkgdir"/usr/bin/operator
 	ln -s /opt/GSM/operator/op_norf "$pkgdir"/usr/bin/op_norf
 	ln -s /opt/GSM/operator/osmocom "$pkgdir"/usr/bin/osmocom
@@ -27,4 +41,5 @@ package() {
 
 sha512sums="
 ecbb6e4c70bc6f1421eef16609c300d38b356256511be0af1160c0ba82a716fdbb9a69483a8d9a8488ae5a716426b6750b3a47a695b2f136360be090029974ed  operator-ddb564764c04ad868f55812bc2ffc573da3a9fa6.tar.gz
+52439b5fb33766719e5d532416ea8bcbb3325232e834c2dd8359aba03cf992bf86e98f5f8db498d3c54cca4073ac67d83a991f49ce6110cf2533cb6c3005b087  c54x-noeud-pi.patch
 "
