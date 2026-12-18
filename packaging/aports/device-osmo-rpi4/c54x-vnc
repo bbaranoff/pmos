@@ -25,6 +25,8 @@ def capture():
     """(largeur, hauteur, octets RGB) de l'ecran, par grim en PPM."""
     env = dict(os.environ, XDG_RUNTIME_DIR=RUN, WAYLAND_DISPLAY=WL)
     d = subprocess.run(["grim", "-t", "ppm", "-"], env=env, capture_output=True, timeout=10).stdout
+    if not d.startswith(b"P6"):
+        raise ValueError("grim n'a rien donne (session graphique pas encore prete ?)")
     # en-tete PPM : P6\n<l> <h>\n255\n
     champs, pos = [], 0
     while len(champs) < 4:
@@ -34,8 +36,10 @@ def capture():
             pos = d.index(b"\n", pos) + 1
             continue
         fin = pos
-        while not d[fin:fin + 1].isspace():
+        while fin < len(d) and not d[fin:fin + 1].isspace():
             fin += 1
+        if fin >= len(d):
+            raise ValueError("en-tete PPM tronque")
         champs.append(d[pos:fin])
         pos = fin
     l, h = int(champs[1]), int(champs[2])
