@@ -1,0 +1,193 @@
+#!/usr/bin/python3
+# c54x-vnc - un petit serveur VNC (RFB 3.8, sans mot de passe, encodage raw)
+# pour voir et piloter l'ecran du Pi depuis Remmina, quand wayvnc ne peut pas
+# capturer (phoc ne lui donne aucun format d'image pour l'ecran SPI).
+#   image  : grim (wlr-screencopy), qui marche sur cet ecran ;
+#   clics  : un ecran tactile virtuel (uinput) - bouton gauche = doigt ;
+#   clavier: un clavier virtuel (uinput), touches courantes.
+# Reseau local seulement (regle nftables 60_c54x-vnc.nft). Lance par root.
+#   C54X_VNC_PORT (5900), C54X_VNC_USER_RUN (/run/user/10000), C54X_VNC_WAYLAND (wayland-0)
+import os
+import socket
+import struct
+import subprocess
+import threading
+import time
+
+from evdev import UInput, AbsInfo, ecodes as e
+
+PORT = int(os.environ.get("C54X_VNC_PORT", "5900"))
+RUN = os.environ.get("C54X_VNC_USER_RUN", "/run/user/10000")
+WL = os.environ.get("C54X_VNC_WAYLAND", "wayland-0")
+
+
+def capture():
+    """(largeur, hauteur, octets RGB) de l'ecran, par grim en PPM."""
+    env = dict(os.environ, XDG_RUNTIME_DIR=RUN, WAYLAND_DISPLAY=WL)
+    d = subprocess.run(["grim", "-t", "ppm", "-"], env=env, capture_output=True, timeout=10).stdout
+    # en-tete PPM : P6\n<l> <h>\n255\n
+    champs, pos = [], 0
+    while len(champs) < 4:
+        while d[pos:pos + 1].isspace():
+            pos += 1
+        if d[pos:pos + 1] == b"#":
+            pos = d.index(b"\n", pos) + 1
+            continue
+        fin = pos
+        while not d[fin:fin + 1].isspace():
+            fin += 1
+        champs.append(d[pos:fin])
+        pos = fin
+    l, h = int(champs[1]), int(champs[2])
+    return l, h, d[pos + 1:pos + 1 + l * h * 3]
+
+
+def vers_bgrx(rgb):
+    n = len(rgb) // 3
+    out = bytearray(n * 4)
+    out[0::4] = rgb[2::3]
+    out[1::4] = rgb[1::3]
+    out[2::4] = rgb[0::3]
+    return bytes(out)
+
+
+def convertir(rgb, pf):
+    """Les pixels dans le format demande par le client (SetPixelFormat)."""
+    bpp, prof, gros, vrai, rmax, gmax, bmax, rs, gs, bs = pf
+    if bpp == 32 and not gros and (rmax, gmax, bmax, rs, gs, bs) == (255, 255, 255, 16, 8, 0):
+        return vers_bgrx(rgb)
+    import array
+    n = len(rgb) // 3
+    r = rgb[0::3]
+    g = rgb[1::3]
+    b = rgb[2::3]
+    vals = [((r[i] * rmax // 255) << rs) | ((g[i] * gmax // 255) << gs) | ((b[i] * bmax // 255) << bs) for i in range(n)]
+    code = {8: "B", 16: "H", 32: "I"}[bpp]
+    a = array.array(code, vals)
+    if gros != (struct.pack("=H", 1) == b"\x00\x01"):
+        a.byteswap()
+    return a.tobytes()
+
+
+TOUCHES = {0xff08: e.KEY_BACKSPACE, 0xff09: e.KEY_TAB, 0xff0d: e.KEY_ENTER, 0xff1b: e.KEY_ESC,
+           0xff51: e.KEY_LEFT, 0xff52: e.KEY_UP, 0xff53: e.KEY_RIGHT, 0xff54: e.KEY_DOWN,
+           0xffff: e.KEY_DELETE, 0xff50: e.KEY_HOME, 0xff57: e.KEY_END, 0x20: e.KEY_SPACE,
+           0xffe1: e.KEY_LEFTSHIFT, 0xffe2: e.KEY_RIGHTSHIFT, 0xffe3: e.KEY_LEFTCTRL, 0xffe9: e.KEY_LEFTALT}
+for i, c in enumerate("abcdefghijklmnopqrstuvwxyz"):
+    TOUCHES[ord(c)] = getattr(e, "KEY_" + c.upper())
+for c in "0123456789":
+    TOUCHES[ord(c)] = getattr(e, "KEY_" + c)
+for c, k in {".": e.KEY_DOT, ",": e.KEY_COMMA, "-": e.KEY_MINUS, "/": e.KEY_SLASH, "=": e.KEY_EQUAL,
+             ";": e.KEY_SEMICOLON, "'": e.KEY_APOSTROPHE}.items():
+    TOUCHES[ord(c)] = k
+
+
+def lire(s, n):
+    b = b""
+    while len(b) < n:
+        d = s.recv(n - len(b))
+        if not d:
+            raise ConnectionError
+        b += d
+    return b
+
+
+def client(s, L, H, tact, clav):
+    s.sendall(b"RFB 003.008\n")
+    lire(s, 12)
+    s.sendall(b"\x01\x01")                       # un type de securite : aucun
+    lire(s, 1)
+    s.sendall(struct.pack(">I", 0))              # SecurityResult OK
+    lire(s, 1)                                   # ClientInit
+    nom = b"Raspberry Pi (c54x)"
+    pf = struct.pack(">BBBBHHHBBBxxx", 32, 24, 0, 1, 255, 255, 255, 16, 8, 0)
+    s.sendall(struct.pack(">HH", L, H) + pf + struct.pack(">I", len(nom)) + nom)
+    doigt, tid = False, 0
+    pf = (32, 24, 0, 1, 255, 255, 255, 16, 8, 0)
+    while True:
+        t = lire(s, 1)[0]
+        if t == 0:                               # SetPixelFormat : on suit le client
+            pf = struct.unpack(">xxxBBBBHHHBBBxxx", lire(s, 19))
+        elif t == 2:                             # SetEncodings
+            n = struct.unpack(">xH", lire(s, 3))[0]
+            lire(s, 4 * n)
+        elif t == 3:                             # FramebufferUpdateRequest
+            lire(s, 9)
+            try:
+                l, h, rgb = capture()
+            except Exception:
+                time.sleep(0.5)
+                continue
+            if (l, h) != (L, H):
+                continue
+            s.sendall(struct.pack(">BxHHHHHi", 0, 1, 0, 0, L, H, 0) + convertir(rgb, pf))
+            time.sleep(0.15)
+        elif t == 4:                             # KeyEvent
+            bas, sym = struct.unpack(">Bxxi", lire(s, 7))
+            k = TOUCHES.get(sym)
+            if k is None and 0x41 <= sym <= 0x5a:
+                k = TOUCHES.get(sym + 0x20)
+            if k is not None:
+                clav.write(e.EV_KEY, k, 1 if bas else 0)
+                clav.syn()
+        elif t == 5:                             # PointerEvent
+            masque, x, y = struct.unpack(">BHH", lire(s, 5))
+            x, y = min(x, L - 1), min(y, H - 1)
+            appui = bool(masque & 1)
+            if appui and not doigt:
+                tid = (tid + 1) % 65535
+                tact.write(e.EV_ABS, e.ABS_MT_SLOT, 0)
+                tact.write(e.EV_ABS, e.ABS_MT_TRACKING_ID, tid)
+            if appui:
+                for a, v in ((e.ABS_MT_POSITION_X, x), (e.ABS_MT_POSITION_Y, y), (e.ABS_X, x), (e.ABS_Y, y)):
+                    tact.write(e.EV_ABS, a, v)
+                if not doigt:
+                    tact.write(e.EV_KEY, e.BTN_TOUCH, 1)
+                tact.syn()
+            elif doigt:
+                tact.write(e.EV_ABS, e.ABS_MT_TRACKING_ID, -1)
+                tact.write(e.EV_KEY, e.BTN_TOUCH, 0)
+                tact.syn()
+            doigt = appui
+        elif t == 6:                             # ClientCutText
+            n = struct.unpack(">xxxI", lire(s, 7))[0]
+            lire(s, n)
+        else:
+            return
+
+
+def main():
+    while True:
+        try:
+            L, H, _ = capture()
+            break
+        except Exception:
+            time.sleep(3)
+    ax, ay = AbsInfo(0, 0, L - 1, 0, 0, 0), AbsInfo(0, 0, H - 1, 0, 0, 0)
+    tact = UInput({e.EV_KEY: [e.BTN_TOUCH],
+                   e.EV_ABS: [(e.ABS_X, ax), (e.ABS_Y, ay), (e.ABS_MT_SLOT, AbsInfo(0, 0, 0, 0, 0, 0)),
+                              (e.ABS_MT_TRACKING_ID, AbsInfo(0, 0, 65535, 0, 0, 0)),
+                              (e.ABS_MT_POSITION_X, ax), (e.ABS_MT_POSITION_Y, ay)]},
+                  name="c54x vnc tactile", input_props=[e.INPUT_PROP_DIRECT])
+    clav = UInput({e.EV_KEY: sorted(set(TOUCHES.values()))}, name="c54x vnc clavier")
+    srv = socket.socket(socket.AF_INET6 if False else socket.AF_INET)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("0.0.0.0", PORT))
+    srv.listen(2)
+    print("c54x-vnc : ecran %dx%d sur le port %d" % (L, H, PORT), flush=True)
+    while True:
+        s, a = srv.accept()
+        s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+
+        def servir(s=s, a=a):
+            try:
+                client(s, L, H, tact, clav)
+            except (ConnectionError, OSError):
+                pass
+            finally:
+                s.close()
+        threading.Thread(target=servir, daemon=True).start()
+
+
+if __name__ == "__main__":
+    main()

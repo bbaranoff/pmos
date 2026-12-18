@@ -1,0 +1,10 @@
+#!/usr/sbin/nft -f
+# c54x-vnc (paquet device-osmo-rpi4) : l'ecran du Pi en VNC, port 5900, depuis
+# le reseau local et le cable USB seulement (jamais d'ailleurs : pas de mot de
+# passe en RFB)
+table inet filter {
+	chain input {
+		ip saddr 192.168.1.0/24 tcp dport 5900 accept comment "c54x-vnc : reseau local"
+		iifname "usb*" tcp dport 5900 accept comment "c54x-vnc : cable USB"
+	}
+}

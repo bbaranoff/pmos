@@ -3,3 +3,9 @@
 # Phosh (apres 01_postmarketos-ui-phosh, donc prioritaire).
 [sm.puri.phosh]
 favorites=['org.gnome.Calls.desktop', 'org.c54x.Tel.desktop', 'org.osmocom.NetworkMonitor.desktop', 'org.c54x.Site.desktop', 'sm.puri.Chatty.desktop', 'org.gnome.Contacts.desktop', 'org.mozilla.firefox-esr.desktop']
+
+# la souris en doigt (c54x-souris-tactile, Pi 4) suit le curseur de phoc 1 pour 1 :
+# sans acceleration
+[org.gnome.desktop.peripherals.mouse]
+accel-profile='flat'
+speed=0.0

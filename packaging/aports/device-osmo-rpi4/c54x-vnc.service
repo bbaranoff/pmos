@@ -1,0 +1,12 @@
+[Unit]
+Description=c54x : VNC de l'ecran du Pi (grim + tactile virtuel, reseau local)
+After=greetd.service
+
+[Service]
+ExecStartPre=-/sbin/modprobe uinput
+ExecStart=/usr/bin/c54x-vnc
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

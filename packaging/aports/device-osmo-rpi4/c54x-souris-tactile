@@ -1,0 +1,124 @@
+#!/usr/bin/python3
+# c54x-souris-tactile - le clic gauche de la souris devient un doigt sur l'ecran.
+#
+# Phosh est fait pour le tactile : glisser pour ouvrir la grille d'applis, pour
+# deverrouiller, faire defiler... ne marche pas avec une souris. Ce service
+# prend la souris (EVIOCGRAB) et la rejoue :
+#   - deplacements -> une souris virtuelle (le curseur reste visible) ;
+#   - bouton gauche maintenu -> un doigt (ecran tactile virtuel) a la position
+#     du curseur, qui suit les deplacements tant que le bouton est enfonce ;
+#   - bouton droit, milieu, molette -> la souris virtuelle, comme avant.
+# La position du curseur est suivie ici : il faut un profil d'acceleration
+# « flat » (vitesse 0) pour que le curseur de phoc bouge de 1 pour 1 (pose par
+# org.gnome.desktop.peripherals.mouse accel-profile 'flat', fait par
+# c54x-site). Au demarrage, le curseur est ramene en haut a gauche.
+#
+# Taille de l'ecran en coordonnees logiques (apres rotation) : C54X_ECRAN=LxH,
+# 320x480 par defaut (TFT 3.5" tourne de 90 degres).
+import os
+import select
+import sys
+import time
+
+import evdev
+from evdev import UInput, AbsInfo, ecodes as e
+
+L, H = (int(x) for x in os.environ.get("C54X_ECRAN", "320x480").split("x"))
+GAIN = float(os.environ.get("C54X_GAIN", "1"))
+
+
+def trouver_souris():
+    for chemin in evdev.list_devices():
+        d = evdev.InputDevice(chemin)
+        if d.name.startswith("c54x "):
+            continue
+        caps = d.capabilities()
+        rel, keys = caps.get(e.EV_REL, []), caps.get(e.EV_KEY, [])
+        if e.REL_X in rel and e.REL_Y in rel and e.BTN_LEFT in keys:
+            return d
+    return None
+
+
+def main():
+    souris = None
+    while souris is None:
+        souris = trouver_souris()
+        if souris is None:
+            time.sleep(2)
+    print("c54x-souris-tactile : %s (%s), ecran %dx%d" % (souris.name, souris.path, L, H), flush=True)
+
+    vs = UInput({e.EV_KEY: [e.BTN_LEFT, e.BTN_RIGHT, e.BTN_MIDDLE],
+                 e.EV_REL: [e.REL_X, e.REL_Y, e.REL_WHEEL, e.REL_HWHEEL,
+                            e.REL_WHEEL_HI_RES, e.REL_HWHEEL_HI_RES]},
+                name="c54x souris")
+    ax = AbsInfo(0, 0, L - 1, 0, 0, 0)
+    ay = AbsInfo(0, 0, H - 1, 0, 0, 0)
+    vt = UInput({e.EV_KEY: [e.BTN_TOUCH],
+                 e.EV_ABS: [(e.ABS_X, ax), (e.ABS_Y, ay),
+                            (e.ABS_MT_SLOT, AbsInfo(0, 0, 0, 0, 0, 0)),
+                            (e.ABS_MT_TRACKING_ID, AbsInfo(0, 0, 65535, 0, 0, 0)),
+                            (e.ABS_MT_POSITION_X, ax), (e.ABS_MT_POSITION_Y, ay)]},
+                name="c54x tactile", input_props=[e.INPUT_PROP_DIRECT])
+    time.sleep(1)                                   # le temps que phoc voie les deux
+    souris.grab()
+
+    x, y = 0.0, 0.0
+    vs.write(e.EV_REL, e.REL_X, -4 * L)             # le curseur en haut a gauche
+    vs.write(e.EV_REL, e.REL_Y, -4 * H)
+    vs.syn()
+    doigt, tid = False, 0
+
+    def toucher(bas):
+        nonlocal tid
+        if bas:
+            tid = (tid + 1) % 65535
+            vt.write(e.EV_ABS, e.ABS_MT_SLOT, 0)
+            vt.write(e.EV_ABS, e.ABS_MT_TRACKING_ID, tid)
+            vt.write(e.EV_ABS, e.ABS_MT_POSITION_X, int(x))
+            vt.write(e.EV_ABS, e.ABS_MT_POSITION_Y, int(y))
+            vt.write(e.EV_ABS, e.ABS_X, int(x))
+            vt.write(e.EV_ABS, e.ABS_Y, int(y))
+            vt.write(e.EV_KEY, e.BTN_TOUCH, 1)
+        else:
+            vt.write(e.EV_ABS, e.ABS_MT_SLOT, 0)
+            vt.write(e.EV_ABS, e.ABS_MT_TRACKING_ID, -1)
+            vt.write(e.EV_KEY, e.BTN_TOUCH, 0)
+        vt.syn()
+
+    try:
+        for ev in souris.read_loop():
+            if ev.type == e.EV_REL and ev.code in (e.REL_X, e.REL_Y):
+                d = ev.value * GAIN
+                if ev.code == e.REL_X:
+                    x = min(max(x + d, 0), L - 1)
+                else:
+                    y = min(max(y + d, 0), H - 1)
+                vs.write(e.EV_REL, ev.code, ev.value)
+                if doigt:
+                    vt.write(e.EV_ABS, e.ABS_MT_SLOT, 0)
+                    vt.write(e.EV_ABS, e.ABS_MT_POSITION_X if ev.code == e.REL_X else e.ABS_MT_POSITION_Y,
+                             int(x if ev.code == e.REL_X else y))
+                    vt.write(e.EV_ABS, e.ABS_X if ev.code == e.REL_X else e.ABS_Y,
+                             int(x if ev.code == e.REL_X else y))
+            elif ev.type == e.EV_REL:
+                vs.write(e.EV_REL, ev.code, ev.value)
+            elif ev.type == e.EV_KEY and ev.code == e.BTN_LEFT:
+                doigt = ev.value != 0
+                toucher(doigt)
+            elif ev.type == e.EV_KEY and ev.code in (e.BTN_RIGHT, e.BTN_MIDDLE):
+                vs.write(e.EV_KEY, ev.code, ev.value)
+            elif ev.type == e.EV_SYN:
+                vs.syn()
+                if doigt:
+                    vt.syn()
+    except OSError:
+        sys.exit(1)                                 # souris debranchee : systemd relance
+    finally:
+        try:
+            souris.ungrab()
+        except OSError:
+            pass
+
+
+if __name__ == "__main__":
+    main()

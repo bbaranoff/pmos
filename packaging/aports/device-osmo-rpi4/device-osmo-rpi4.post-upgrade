@@ -16,4 +16,14 @@ fi
 # autologin into Phosh (phrog's PIN keypad did not take the mouse clicks on the
 # real Pi), unless « osmo-rpi4-autologin off » was chosen
 [ -f /etc/c54x/sans-autologin ] || /usr/bin/osmo-rpi4-autologin on >/dev/null 2>&1 || true
+
+# la souris en doigt et l'ecran en VNC (reseau local, USB) : actives une fois
+# (un « systemctl disable » ensuite est respecte)
+[ -e /etc/c54x/.rpi4-souris-vnc ] || for u in c54x-souris-tactile.service c54x-vnc.service; do
+	systemctl enable "$u" >/dev/null 2>&1 || {
+		mkdir -p /etc/systemd/system/multi-user.target.wants
+		ln -sf /usr/lib/systemd/system/$u /etc/systemd/system/multi-user.target.wants/$u
+	}
+done
+mkdir -p /etc/c54x && : > /etc/c54x/.rpi4-souris-vnc
 exit 0

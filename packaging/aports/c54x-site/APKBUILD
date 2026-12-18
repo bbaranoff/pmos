@@ -4,7 +4,7 @@
 # qemu-amd64.img.zst : 92_c54x-osmo-operator.gschema.override, depends).
 pkgname=c54x-site
 pkgver=1
-pkgrel=3
+pkgrel=4
 pkgdesc="c54x.org : lanceur, favoris et interface Phosh d'osmo-operator"
 url="https://c54x.org"
 arch="noarch"

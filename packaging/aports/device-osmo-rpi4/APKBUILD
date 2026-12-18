@@ -6,7 +6,7 @@
 pkgname=device-osmo-rpi4
 pkgdesc="Raspberry Pi 4 (osmo, cle Huawei E3372h, ecran TFT 3.5 SPI)"
 pkgver=1
-pkgrel=4
+pkgrel=5
 url="https://github.com/bbaranoff/pmos"
 license="MIT"
 arch="aarch64"
@@ -17,6 +17,8 @@ depends="
 	raspberrypi-bootloader
 	linux-postmarketos-stable
 	osmo-e3372h
+	grim
+	py3-evdev
 	"
 makedepends="devicepkg-dev dtc"
 triggers="$pkgname.trigger=/boot/dtbs/broadcom"
@@ -36,6 +38,13 @@ source="
 	c54x-tft35.conf
 	c54x-sans-tactile.conf
 	phoc.ini
+	c54x-souris-tactile
+	c54x-souris-tactile.service
+	c54x-vnc
+	c54x-vnc.service
+	60_c54x-vnc.nft
+	c54x-dnssec.conf
+	osmo-rpi4.preset
 	"
 
 build() {
@@ -61,6 +70,21 @@ package() {
 	install -Dm755 "$srcdir"/osmo-rpi4-autologin "$pkgdir"/usr/bin/osmo-rpi4-autologin
 	install -Dm644 "$srcdir"/phoc.ini "$pkgdir"/etc/phosh/phoc.ini
 	install -Dm644 "$srcdir"/phoc.ini "$pkgdir"/etc/phrog/phoc.ini
+	# la souris devient un doigt (Phosh se balaie) ; profil « flat » pose par c54x-site
+	install -Dm755 "$srcdir"/c54x-souris-tactile "$pkgdir"/usr/bin/c54x-souris-tactile
+	install -Dm644 "$srcdir"/c54x-souris-tactile.service \
+		"$pkgdir"/usr/lib/systemd/system/c54x-souris-tactile.service
+	# l'ecran SPI en VNC (wayvnc ne le capture pas) : grim + tactile virtuel,
+	# port 5900 ouvert au reseau local et a l'USB seulement (60_c54x-vnc.nft)
+	install -Dm755 "$srcdir"/c54x-vnc "$pkgdir"/usr/bin/c54x-vnc
+	install -Dm644 "$srcdir"/c54x-vnc.service \
+		"$pkgdir"/usr/lib/systemd/system/c54x-vnc.service
+	install -Dm644 "$srcdir"/60_c54x-vnc.nft "$pkgdir"/etc/nftables.d/60_c54x-vnc.nft
+	install -Dm644 "$srcdir"/osmo-rpi4.preset \
+		"$pkgdir"/usr/lib/systemd/system-preset/80-osmo-rpi4.preset
+	# DNS : la box ne sert pas DNSSEC (SERVFAIL de systemd-resolved)
+	install -Dm644 "$srcdir"/c54x-dnssec.conf \
+		"$pkgdir"/etc/systemd/resolved.conf.d/60-c54x-dnssec.conf
 }
 
 nonfree_firmware() {
