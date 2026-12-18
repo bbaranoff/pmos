@@ -1,0 +1,40 @@
+# Le noeud GSM du Pi (c54x-noeud-pi) : le MSC (appels, SMS, SMPP)
+# Alpine n'a aucun paquet Osmocom : version publiee par Osmocom, la meme que
+# le banc Debian (depot OBS osmocom:latest). Unite systemd d'Osmocom
+# (/etc/osmocom/osmo-msc.cfg, User=osmocom), non activee : le banc la demarre.
+pkgname=osmo-msc
+pkgver=1.16.0
+pkgrel=0
+pkgdesc="Osmocom : le MSC (appels, SMS, SMPP)"
+url="https://osmocom.org"
+arch="all"
+license="AGPL-3.0-or-later"
+options="!check"
+makedepends="autoconf automake libtool linux-headers talloc-dev libosmocore-dev libosmo-netif-dev libosmo-abis-dev libosmo-sigtran-dev osmo-mgw-dev osmo-hlr-dev libsmpp34-dev sqlite-dev"
+subpackages="$pkgname-doc"
+install="$pkgname.pre-install"
+source="https://downloads.osmocom.org/releases/osmo-msc/osmo-msc-$pkgver.tar.bz2"
+
+build() {
+	./configure \
+		--build=$CBUILD \
+		--host=$CHOST \
+		--prefix=/usr \
+		--sysconfdir=/etc \
+		--localstatedir=/var \
+		--disable-static \
+		--with-systemdsystemunitdir=/usr/lib/systemd/system --enable-smpp
+	make
+}
+
+package() {
+	make DESTDIR="$pkgdir" install
+	# pas de configuration d'usine dans /etc/osmocom : le banc y rend les
+	# siennes (install_configs d'osmo-banc-operator), sans dpkg pour
+	# reconnaitre un fichier d'usine ; les exemples restent dans la doc
+	rm -rf "$pkgdir"/etc/osmocom
+}
+
+sha512sums="
+bba2b761b67d92532243f07ad245f96633a2aac0906aa838fabf99764ee5d353fd560651d9168ff2a83daed72bb9263d07e0b25e8729e7749ed9ee025240140e  osmo-msc-1.16.0.tar.bz2
+"

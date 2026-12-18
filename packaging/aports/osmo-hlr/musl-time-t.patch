@@ -1,0 +1,10 @@
+--- a/include/osmocom/hlr/db.h
++++ b/include/osmocom/hlr/db.h
+@@ -1,6 +1,7 @@
+ #pragma once
+ 
+ #include <stdbool.h>
++#include <time.h>	/* musl : time_t, que la glibc donne par sqlite3.h */
+ #include <sqlite3.h>
+ 
+ #include <osmocom/gsupclient/cni_peer_id.h>

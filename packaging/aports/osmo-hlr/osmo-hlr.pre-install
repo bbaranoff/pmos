@@ -1,0 +1,5 @@
+#!/bin/sh
+# l'utilisateur des services Osmocom (User=osmocom des unites systemd)
+addgroup -S osmocom 2>/dev/null
+adduser -S -D -H -h /var/lib/osmocom -s /sbin/nologin -G osmocom -g osmocom osmocom 2>/dev/null
+exit 0

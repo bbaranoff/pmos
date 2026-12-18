@@ -1,0 +1,48 @@
+# Le noeud GSM du Pi (c54x-noeud-pi) : SIGTRAN (SCCP, M3UA, SUA) et osmo-stp
+# Alpine n'a aucun paquet Osmocom : version publiee par Osmocom, la meme que
+# le banc Debian (depot OBS osmocom:latest).
+pkgname=libosmo-sigtran
+pkgver=2.3.0
+pkgrel=0
+pkgdesc="Osmocom : SIGTRAN (SCCP, M3UA, SUA) et osmo-stp"
+url="https://osmocom.org"
+arch="all"
+license="GPL-2.0-or-later"
+options="!check"
+makedepends="autoconf automake libtool linux-headers talloc-dev libosmocore-dev libosmo-netif-dev lksctp-tools-dev"
+subpackages="$pkgname-dev osmo-stp:stp"
+install="osmo-stp.pre-install"
+source="https://downloads.osmocom.org/releases/libosmo-sigtran/libosmo-sigtran-$pkgver.tar.bz2"
+
+build() {
+	# musl : struct tcp_info (netinet/tcp.h) seulement avec _GNU_SOURCE
+	export CFLAGS="$CFLAGS -D_GNU_SOURCE"
+	./configure \
+		--build=$CBUILD \
+		--host=$CHOST \
+		--prefix=/usr \
+		--sysconfdir=/etc \
+		--localstatedir=/var \
+		--disable-static --disable-doxygen \
+		--with-systemdsystemunitdir=/usr/lib/systemd/system
+	make
+}
+
+package() {
+	make DESTDIR="$pkgdir" install
+	# pas de configuration d'usine dans /etc/osmocom : le banc y rend les
+	# siennes (install_configs d'osmo-banc-operator), sans dpkg pour
+	# reconnaitre un fichier d'usine ; les exemples restent dans la doc
+	rm -rf "$pkgdir"/etc/osmocom
+}
+
+stp() {
+	pkgdesc="Osmocom : osmo-stp, le point de transfert SS7 (M3UA/SUA, IPA)"
+	amove usr/bin/osmo-stp usr/lib/systemd/system/osmo-stp.service
+	install -Dm644 "$builddir"/doc/examples/osmo-stp.cfg \
+		"$subpkgdir"/usr/share/doc/osmocom/osmo-stp.cfg
+}
+
+sha512sums="
+8012979df6d8a7e8aaf3ded6eba69fae37942a84007c6c96ee12915f3315aa3d9ac69851fe2461fc8bdfc4dcb5b9cdcddc200a0431564c795d2542d40c9081f3  libosmo-sigtran-2.3.0.tar.bz2
+"

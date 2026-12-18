@@ -1,0 +1,42 @@
+# Le noeud GSM du Pi (c54x-noeud-pi) : GSM Audio Pocket Knife, le son du
+# « mobile » d'OsmocomBB (audio io-handler gapk). Pas d'archive publiee par
+# Osmocom : le commit du banc Debian (osmo-ppa/osmocom-bb/SOURCES), 1.1.2.
+pkgname=osmo-gapk
+pkgver=1.1.2
+_commit=beabd023aa5827c0e6428850f1f20ac5a7e5bfe5
+pkgrel=0
+pkgdesc="Osmocom : GSM Audio Pocket Knife (codecs GSM, ALSA)"
+url="https://osmocom.org/projects/gapk"
+arch="all"
+license="GPL-3.0-or-later"
+options="!check"
+makedepends="autoconf automake libtool linux-headers talloc-dev libosmocore-dev
+	gsm-dev opencore-amr-dev alsa-lib-dev"
+subpackages="$pkgname-dev"
+# le miroir GitHub d'Osmocom : les archives de gitea.osmocom.org passent par
+# une page anti-robots (Anubis)
+source="$pkgname-$_commit.tar.gz::https://github.com/osmocom/gapk/archive/$_commit.tar.gz"
+builddir="$srcdir/gapk-$_commit"
+
+prepare() {
+	default_prepare
+	echo "$pkgver" > .tarball-version
+	autoreconf -fi
+}
+
+build() {
+	./configure \
+		--build=$CBUILD \
+		--host=$CHOST \
+		--prefix=/usr \
+		--disable-static
+	make
+}
+
+package() {
+	make DESTDIR="$pkgdir" install
+}
+
+sha512sums="
+bbebdd5eb6a222c694a15525524122a7598e47fdb8054918010f963e4fb4fb848bf2f884c2d05653f877f94a2a329a82031c45e37bd06ffee91f641591a8cc6e  osmo-gapk-beabd023aa5827c0e6428850f1f20ac5a7e5bfe5.tar.gz
+"
