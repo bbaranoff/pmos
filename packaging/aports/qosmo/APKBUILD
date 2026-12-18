@@ -1,0 +1,80 @@
+# Le noeud GSM du Pi (c54x-noeud-pi) : QEMU avec la machine du telephone
+# Calypso, et qosmocon, comme le paquet Debian qosmo (osmo-ppa/qosmo : meme
+# commit, memes options, meme /opt/GSM/qemu-install). Seul arm-softmmu est
+# construit ; pas de libcurl, libudev ni libusb (osmo-ppa c379133).
+# Contrairement au .deb, libosmocore est celle du paquet (liee dynamiquement).
+# Les sous-projets meson que QEMU telechargerait sont des sources ici
+# (revisions de leurs .wrap). Le firmware n'est dans aucun paquet :
+# qosmocon --dl-l1-web le prend a la demande.
+pkgname=qosmo
+pkgver=0.1_git20261217
+_commit=6b0567f56302575e4b005a1457deafd24817fc4d
+_dtc=b6910bec11614980a21e46fbccc35934b671bd81
+_sf=b64af41c3276f97f0e181920400ee056b9c88037
+_tf=e7af9751d9f9fd3b47911f51a5cfd08af256a9ab
+_kc=f5772a62ec52591ff6870b7e8ef32482371f22c6
+pkgrel=0
+pkgdesc="QEMU avec la machine du telephone Calypso, et qosmocon"
+url="https://github.com/bbaranoff/qosmo"
+arch="aarch64 x86_64"
+license="GPL-2.0-or-later"
+options="!check !fhs"
+depends="curl"
+makedepends="bash python3 py3-distlib meson samurai flex bison perl
+	glib-dev pixman-dev dtc-dev zlib-dev libslirp-dev
+	libosmocore-dev talloc-dev lksctp-tools-dev linux-headers"
+source="qosmo-$_commit.tar.gz::https://github.com/bbaranoff/qosmo/archive/$_commit.tar.gz
+	dtc-$_dtc.tar.gz::https://gitlab.com/qemu-project/dtc/-/archive/$_dtc/dtc-$_dtc.tar.gz
+	berkeley-softfloat-3-$_sf.tar.gz::https://gitlab.com/qemu-project/berkeley-softfloat-3/-/archive/$_sf/berkeley-softfloat-3-$_sf.tar.gz
+	berkeley-testfloat-3-$_tf.tar.gz::https://gitlab.com/qemu-project/berkeley-testfloat-3/-/archive/$_tf/berkeley-testfloat-3-$_tf.tar.gz
+	keycodemapdb-$_kc.tar.gz::https://gitlab.com/qemu-project/keycodemapdb/-/archive/$_kc/keycodemapdb-$_kc.tar.gz
+	"
+builddir="$srcdir/qosmo-$_commit"
+_qp=/opt/GSM/qemu-install
+
+prepare() {
+	default_prepare
+	local w r
+	for w in dtc:$_dtc berkeley-softfloat-3:$_sf berkeley-testfloat-3:$_tf keycodemapdb:$_kc; do
+		r=${w#*:}; w=${w%%:*}
+		rm -rf subprojects/$w
+		mv "$srcdir"/$w-$r subprojects/$w
+		# les fichiers que meson pose sur un wrap (packagefiles)
+		[ -d subprojects/packagefiles/$w ] && cp -r subprojects/packagefiles/$w/. subprojects/$w/
+	done
+	return 0
+}
+
+build() {
+	mkdir -p build
+	cd build
+	../configure \
+		--target-list=arm-softmmu \
+		--enable-l1-grgsm \
+		--prefix=$_qp \
+		--python=/usr/bin/python3 \
+		--disable-werror \
+		--disable-docs \
+		--disable-download \
+		--enable-fdt=system \
+		--disable-curl \
+		--disable-libudev \
+		--disable-libusb
+	ninja qemu-system-arm tools/qosmocon/qosmocon
+}
+
+package() {
+	install -Dm755 build/qemu-system-arm build/tools/qosmocon/qosmocon \
+		-t "$pkgdir"$_qp/bin/
+	mkdir -p "$pkgdir"$_qp/share/qemu "$pkgdir"/usr/bin
+	cp -r pc-bios/keymaps "$pkgdir"$_qp/share/qemu/
+	ln -s $_qp/bin/qosmocon "$pkgdir"/usr/bin/qosmocon
+}
+
+sha512sums="
+41dc8c484015dbd1183842f699e38bd717d23f3e8f617bd3b381328dfa73fea3c67f8dc01ca52b7be6030f4ae9e728c4d8cfc9984e5253bee45ffb2e83a3f000  qosmo-6b0567f56302575e4b005a1457deafd24817fc4d.tar.gz
+eb8461de2a163abf332cb1a436853f855780776a6eb0de9c33becbcc050adb4cb8bc2f379e7ede5ae27491fc28f75492a0ab1e8a6ff5c4d57c0f2c55fb7d2e3b  dtc-b6910bec11614980a21e46fbccc35934b671bd81.tar.gz
+8420c29faa7ff57e06d6758b03e81ca0630c59946bc031e8611f1449e23634cf901b502161f2c1423c0cff949b5481445e36a3aa53dc885b61ca2c673b3ba567  berkeley-softfloat-3-b64af41c3276f97f0e181920400ee056b9c88037.tar.gz
+0b13bdb721062a14bd3ee50a364b4d29208ba46bafd858fa7b41d8848cff8ef32b74e846addfce4c56210719b490df744a181d23b2f694b5cee95df0afb2fc92  berkeley-testfloat-3-e7af9751d9f9fd3b47911f51a5cfd08af256a9ab.tar.gz
+6131753ed017fcdbf1d6b428d3dff79fd11800f9417c35ec45003b0b77ae7a36b9e1d4aec8e7fe256661baa367d9b0952a296afde4ccf3ed9e2a427b91009504  keycodemapdb-f5772a62ec52591ff6870b7e8ef32482371f22c6.tar.gz
+"

@@ -1,0 +1,29 @@
+--- a/src/core/socket.c
++++ b/src/core/socket.c
+@@ -69,7 +69,12 @@
+ 	snprintf(portbuf, sizeof(portbuf), "%u", port);
+ 	memset(&hints, 0, sizeof(struct addrinfo));
+ 	hints.ai_family = family;
+-	if (type == SOCK_RAW) {
++	/* musl: getaddrinfo() with a port only knows TCP and UDP, and returns
++	 * EAI_SERVICE for SCTP (SOCK_STREAM or SOCK_SEQPACKET + IPPROTO_SCTP):
++	 * resolve as UDP, then put the real type and protocol back, as for
++	 * SOCK_RAW below. */
++	const bool fix_type = (type == SOCK_RAW || type == SOCK_SEQPACKET || proto == IPPROTO_SCTP);
++	if (fix_type) {
+ 		/* Workaround for glibc, that returns EAI_SERVICE (-8) if
+ 		 * SOCK_RAW and IPPROTO_GRE is used.
+ 		 * http://sourceware.org/bugzilla/show_bug.cgi?id=15015
+@@ -92,9 +97,9 @@
+ 	}
+ 
+ 	for (rp = result; rp != NULL; rp = rp->ai_next) {
+-		/* Workaround for glibc again */
+-		if (type == SOCK_RAW) {
+-			rp->ai_socktype = SOCK_RAW;
++		/* Workaround for glibc (and musl) again */
++		if (fix_type) {
++			rp->ai_socktype = type;
+ 			rp->ai_protocol = proto;
+ 		}
+ 	}

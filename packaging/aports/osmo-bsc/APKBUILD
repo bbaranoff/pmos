@@ -1,0 +1,54 @@
+# Le noeud GSM du Pi (c54x-noeud-pi) : le BSC
+# Alpine n'a aucun paquet Osmocom : version publiee par Osmocom, la meme que
+# le banc Debian (depot OBS osmocom:latest). Unite systemd d'Osmocom
+# (/etc/osmocom/osmo-bsc.cfg, User=osmocom), non activee : le banc la demarre.
+pkgname=osmo-bsc
+pkgver=1.15.0
+pkgrel=0
+pkgdesc="Osmocom : le BSC"
+url="https://osmocom.org"
+arch="all"
+license="AGPL-3.0-or-later"
+options="!check"
+makedepends="autoconf automake libtool linux-headers talloc-dev libosmocore-dev libosmo-netif-dev libosmo-abis-dev libosmo-sigtran-dev osmo-mgw-dev sqlite-dev"
+subpackages="$pkgname-doc"
+install="$pkgname.pre-install"
+source="https://downloads.osmocom.org/releases/osmo-bsc/osmo-bsc-$pkgver.tar.bz2
+	musl-timespec.patch
+	"
+
+prepare() {
+	default_prepare
+	# isdnsync (mISDN, carte E1 de laboratoire) : son mISDNif.h ne compile
+	# pas avec musl, et le banc n'en a pas besoin
+	sed -i 's/^bin_PROGRAMS = bs11_config$(EXEEXT) isdnsync$(EXEEXT)/bin_PROGRAMS = bs11_config$(EXEEXT)/' \
+		src/utils/Makefile.in
+	! grep -q '^bin_PROGRAMS = .*isdnsync' src/utils/Makefile.in
+}
+
+build() {
+	# musl : ce que la glibc donne sans le demander
+	export CFLAGS="$CFLAGS -D_GNU_SOURCE"
+	./configure \
+		--build=$CBUILD \
+		--host=$CHOST \
+		--prefix=/usr \
+		--sysconfdir=/etc \
+		--localstatedir=/var \
+		--disable-static \
+		--with-systemdsystemunitdir=/usr/lib/systemd/system 
+	make
+}
+
+package() {
+	make DESTDIR="$pkgdir" install
+	# pas de configuration d'usine dans /etc/osmocom : le banc y rend les
+	# siennes (install_configs d'osmo-banc-operator), sans dpkg pour
+	# reconnaitre un fichier d'usine ; les exemples restent dans la doc
+	rm -rf "$pkgdir"/etc/osmocom
+}
+
+sha512sums="
+fc1a7497a32d0eb514aeee8ab4be56e504f5f6690d02e29e4d8aa4a1f4a4720ae0dae9adba8204b1d29802068572df921396577af596b70c2bc88b614f3dd3f5  osmo-bsc-1.15.0.tar.bz2
+78dcd412f88eca4b60a32b82a965453905f60d8c51216c136da585532f4a8dd907f3f02f0e6ea6185388748e9c64dc06fb191c9a1e67e18074ed4b54c313919c  musl-timespec.patch
+"

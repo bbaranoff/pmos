@@ -1,0 +1,10 @@
+--- a/include/osmocom/bsc/lchan.h
++++ b/include/osmocom/bsc/lchan.h
+@@ -2,6 +2,7 @@
+ 
+ #include <stdint.h>
+ #include <stdbool.h>
++#include <time.h>	/* musl : struct timespec */
+ 
+ #include <osmocom/core/utils.h>
+ 
