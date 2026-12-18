@@ -8,6 +8,8 @@
 #                         github.com/bbaranoff/firmware), les configurations du banc
 #   c54x-noeud start      le banc (osmo-all $OSMO_ALL_ARGS), A5/1 impose
 #   c54x-noeud stop | status | attach
+# Le telephone de l'utilisateur comme ligne vers les vrais mobiles (Bluetooth
+# mains-libres, chan_mobile) : c54x-smartphone ajouter.
 #
 # Reglages : /etc/c54x/noeud-pi.conf (OSMO_ALL_ARGS, defaut « --rom-free pbx a51 »).
 # REGLES DU NOEUD, non negociables ici :
@@ -41,6 +43,19 @@ a51_fichiers() {
 	return 0
 }
 
+# le telephone de l'utilisateur en mains-libres (c54x-smartphone) : le plan
+# d'appel du PBX (rendu par pbx a son demarrage) inclut le notre, et
+# chan_mobile est (re)charge une fois l'adaptateur pret
+pbx_smartphone() {
+	local e=/etc/asterisk/extensions.conf i='#include "extensions_c54x_smartphone.conf"'
+	[ -f "$e" ] || return 0
+	grep -qxF "$i" "$e" || printf '\n; c54x-noeud-pi : le telephone en mains-libres\n%s\n' "$i" >> "$e"
+	pgrep -x asterisk >/dev/null 2>&1 || return 0
+	asterisk -rx "dialplan reload" >/dev/null 2>&1
+	[ -f /etc/asterisk/chan_mobile.conf ] && c54x-smartphone recharger >/dev/null 2>&1
+	return 0
+}
+
 # les options d'osmo-all : jamais --no-rom sans a51, toujours a51
 args() {
 	local a out=""
@@ -69,7 +84,8 @@ start)
 	/opt/GSM/operator/install_configs --auto >/dev/null 2>&1 || true
 	a51_fichiers
 	# shellcheck disable=SC2046
-	exec osmo-all $(args)
+	osmo-all $(args) || exit $?
+	pbx_smartphone
 	;;
 stop)
 	osmo-all stop || true
@@ -85,6 +101,7 @@ status)
 a51)	# (paquet) les configurations du banc, en A5/1
 	/opt/GSM/operator/install_configs --auto >/dev/null 2>&1 || true
 	a51_fichiers
+	pbx_smartphone
 	;;
 attach) exec osmo-all attach ;;
 -h|--help|help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//' ;;

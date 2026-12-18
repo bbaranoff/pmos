@@ -7,11 +7,14 @@
 # ce Pi »). Active a l'installation : c54x-osmo-web.service et c54x-noeud.service
 # (ce dernier attend le firmware de la couche 1 : sudo c54x-noeud preparer).
 # A5/1 seulement (jamais A5/0), SIP jamais hors du Pi (voir c54x-noeud).
+# Vers les vrais mobiles : le telephone de l'utilisateur en mains-libres
+# Bluetooth (chan_mobile ; c54x-smartphone ajouter), a la place de la cle
+# Huawei ; c54x-bt-hfp.service prepare l'adaptateur (voice 0x0060) a chaque boot.
 # Hors paquet, a la demande : la ROM TI du DSP (dspcon --dl-rom-web ; la ROM
 # libre est dans c54x-exe) et le firmware (qosmocon --dl-l1-web).
 pkgname=c54x-noeud-pi
 pkgver=0.1.0
-pkgrel=1
+pkgrel=2
 pkgdesc="c54x.org : le noeud GSM du Pi (le banc operator-dsp, osmo-web local)"
 url="https://c54x.org"
 arch="aarch64 x86_64"
@@ -32,6 +35,9 @@ depends="
 	osmo-bts
 	osmo-sip-connector
 	asterisk
+	asterisk-mobile
+	bluez
+	bluez-deprecated
 	pulseaudio-utils
 	socat
 	tmux
@@ -49,10 +55,21 @@ source="
 	c54x-noeud-modules.conf
 	c54x-noeud-tmpfiles.conf
 	c54x-noeud.preset
+	c54x-smartphone
+	c54x-bt-hfp.service
+	bluetooth-chan-mobile.conf
+	extensions_c54x_smartphone.conf
 	"
 
 package() {
 	install -Dm755 "$srcdir"/c54x-noeud "$pkgdir"/usr/bin/c54x-noeud
+	install -Dm755 "$srcdir"/c54x-smartphone "$pkgdir"/usr/bin/c54x-smartphone
+	install -Dm644 "$srcdir"/c54x-bt-hfp.service \
+		"$pkgdir"/usr/lib/systemd/system/c54x-bt-hfp.service
+	install -Dm644 "$srcdir"/bluetooth-chan-mobile.conf \
+		"$pkgdir"/usr/lib/systemd/system/bluetooth.service.d/c54x-chan-mobile.conf
+	install -Dm644 "$srcdir"/extensions_c54x_smartphone.conf \
+		"$pkgdir"/etc/asterisk/extensions_c54x_smartphone.conf
 	install -Dm644 "$srcdir"/noeud-pi.conf "$pkgdir"/etc/c54x/noeud-pi.conf
 	install -Dm644 "$srcdir"/c54x-noeud.service \
 		"$pkgdir"/usr/lib/systemd/system/c54x-noeud.service

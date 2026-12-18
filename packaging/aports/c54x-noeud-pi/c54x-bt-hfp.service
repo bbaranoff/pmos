@@ -1,0 +1,15 @@
+[Unit]
+Description=c54x : l'adaptateur Bluetooth pret pour chan_mobile (mains-libres)
+After=bluetooth.service
+Wants=bluetooth.service
+Before=c54x-noeud.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# rfkill debloque, adaptateur allume, voix SCO en 0x0060 (sinon chan_mobile :
+# « Skipping adapter. Voice setting must be 0x0060 ») - a chaque demarrage
+ExecStart=/usr/bin/c54x-smartphone adaptateur
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,92 @@
+#!/bin/sh
+# c54x-smartphone - LE TELEPHONE DE L'UTILISATEUR COMME LIGNE DU NOEUD DU PI,
+# en mains-libres Bluetooth (HFP, chan_mobile d'Asterisk) : les mobiles du banc
+# appellent les vrais numeros par lui (0..., 00..., sub-sortie-ext du PBX quand
+# il est connecte), et un appel recu par sa SIM sonne sur le mobile du banc
+# (DEST_DONGLE_IN, 100101). Remplace la cle Huawei pour la voix.
+#
+#   c54x-smartphone ajouter [MAC]   le telephone (appaire avant : Parametres >
+#                                   Bluetooth de Phosh, ou bluetoothctl pair MAC) :
+#                                   approuve, son canal mains-libres, et
+#                                   /etc/asterisk/chan_mobile.conf ecrit
+#   c54x-smartphone etat            mobile show devices (Connected Yes, State Free)
+#   c54x-smartphone recharger       chan_mobile recharge dans Asterisk
+#   c54x-smartphone adaptateur      (service c54x-bt-hfp, a chaque boot) rfkill,
+#                                   power on, hciconfig voice 0x0060
+#   c54x-smartphone retirer         plus de ligne (chan_mobile.conf retire)
+# Aucune adresse dans le paquet : celles de l'adaptateur et du telephone sont
+# lues sur ce Pi, au moment de « ajouter ».
+CONF=/etc/asterisk/chan_mobile.conf
+HCI="${C54X_HCI:-hci0}"
+dire() { printf 'c54x-smartphone : %s\n' "$*" >&2; }
+[ "$(id -u)" = 0 ] || { dire "a lancer en root (sudo c54x-smartphone ${1:-})"; exit 1; }
+
+adaptateur() {
+	rfkill unblock bluetooth 2>/dev/null
+	bluetoothctl power on >/dev/null 2>&1
+	hciconfig "$HCI" up 2>/dev/null
+	hciconfig "$HCI" voice 0x0060 2>/dev/null \
+		|| { dire "hciconfig $HCI voice 0x0060 a echoue (adaptateur absent ?)"; return 1; }
+	return 0
+}
+ast() { asterisk -rx "$*" 2>/dev/null; }
+recharger() {
+	pgrep -x asterisk >/dev/null 2>&1 || { dire "Asterisk ne tourne pas (le PBX du banc : pbx)"; return 0; }
+	adaptateur || true
+	if ast "module show like chan_mobile" | grep -q chan_mobile; then
+		ast "module reload chan_mobile.so" >/dev/null
+	else
+		ast "module load chan_mobile.so" >/dev/null
+	fi
+	ast "mobile show devices"
+}
+
+case "${1:-etat}" in
+adaptateur) adaptateur ;;
+ajouter)
+	adaptateur || exit 1
+	mac="${2:-}"
+	if [ -z "$mac" ]; then
+		mac="$(bluetoothctl devices Paired 2>/dev/null | awk '/^Device /{print $2}' | head -1)"
+		[ -n "$mac" ] || { dire "aucun telephone appaire : Parametres > Bluetooth, ou bluetoothctl (scan on, pair MAC), puis recommencer"; exit 1; }
+		dire "telephone appaire : $mac ($(bluetoothctl info "$mac" | sed -n 's/^[[:space:]]*Name: //p'))"
+	fi
+	echo "$mac" | grep -qiE '^([0-9a-f]{2}:){5}[0-9a-f]{2}$' || { dire "adresse invalide : $mac"; exit 1; }
+	bluetoothctl trust "$mac" >/dev/null 2>&1
+	adr="$(hciconfig "$HCI" 2>/dev/null | sed -n 's/.*BD Address: \([0-9A-Fa-f:]*\).*/\1/p')"
+	[ -n "$adr" ] || { dire "adresse de l'adaptateur $HCI introuvable"; exit 1; }
+	# le canal RFCOMM de la passerelle mains-libres du telephone (HFP AG, 0x111f)
+	port="$(sdptool search --bdaddr "$mac" 0x111f 2>/dev/null | sed -n 's/.*Channel: \([0-9]*\).*/\1/p' | head -1)"
+	if [ -z "$port" ] && pgrep -x asterisk >/dev/null 2>&1; then
+		port="$(ast "mobile search" | awk -v m="$(echo "$mac" | tr a-f A-F)" 'toupper($1)==m {print $NF}' | head -1)"
+	fi
+	[ -n "$port" ] || { port=3; dire "canal mains-libres non trouve (telephone a portee, Bluetooth actif ?) : 3 par defaut"; }
+	umask 027
+	cat > "$CONF.tmp" <<C
+; chan_mobile.conf - ecrit par c54x-smartphone (paquet c54x-noeud-pi), sur ce Pi.
+; Le telephone de l'utilisateur comme ligne du noeud, en mains-libres Bluetooth.
+[general]
+interval=30
+
+[adapter]
+id=pi
+address=$adr
+
+[smartphone]
+address=$mac
+port=$port
+context=smartphone_in
+adapter=pi
+group=1
+C
+	chgrp asterisk "$CONF.tmp" 2>/dev/null
+	mv -f "$CONF.tmp" "$CONF"
+	dire "ligne : adaptateur $adr, telephone $mac, canal $port ($CONF)"
+	recharger
+	;;
+retirer) rm -f "$CONF"; recharger ;;
+recharger) recharger ;;
+etat) ast "mobile show devices" || dire "Asterisk ne repond pas" ;;
+-h|--help|help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//' ;;
+*) dire "commande inconnue : $1 (ajouter, etat, recharger, adaptateur, retirer)"; exit 2 ;;
+esac

@@ -186,7 +186,7 @@ sed 's/^/    /' "$OUT/rpi4-kernel-options.txt"
 somme="$(sha512sum "$KCFG" | cut -d' ' -f1)"
 sed -i "s/^[0-9a-f]\{128\}  config-stable.aarch64\$/$somme  config-stable.aarch64/" "$KDIR/APKBUILD"
 grep -q "^$somme  config-stable.aarch64\$" "$KDIR/APKBUILD" || die "sha512 de config-stable.aarch64 non mis a jour"
-ok "config-stable.aarch64 : options du release + E3372h + TFT + SCTP (rapport : $OUT/rpi4-kernel-options.txt)"
+ok "config-stable.aarch64 : options du release + E3372h + TFT + SCTP + RFCOMM (rapport : $OUT/rpi4-kernel-options.txt)"
 # OUR kernel gets its own release number (r100 + the repository's), so that apk
 # tells it from the repository's build of the same version: a Pi installed
 # with an older image upgrades to it (tools/rpi-install.sh), and the mirror's
@@ -236,7 +236,8 @@ ok "sommes sha512 des paquets"
 STAMP="$WORK/osmo-rpi4-kernel.config.sha512"
 _kapk() { ls -t "$WORK/packages/$PMOS_BRANCH/aarch64"/linux-postmarketos-stable-[0-9]*.apk 2>/dev/null | head -1; }
 _kok() { local l; l="$(tar tzf "$1" 2>/dev/null)"; grep -q 'ppp_async\.ko' <<<"$l" && grep -q 'huawei_cdc_ncm\.ko' <<<"$l" \
-    && grep -q 'ili9486\.ko' <<<"$l" && grep -q 'ads7846\.ko' <<<"$l" && grep -q 'sctp\.ko' <<<"$l"; }
+    && grep -q 'ili9486\.ko' <<<"$l" && grep -q 'ads7846\.ko' <<<"$l" && grep -q 'sctp\.ko' <<<"$l" \
+    && grep -q 'rfcomm\.ko' <<<"$l"; }
 apk="$(_kapk)"
 if [ "$REBUILD" = 0 ] && [ -n "$apk" ] && [ "$(cat "$STAMP" 2>/dev/null)" = "$somme" ] && _kok "$apk"; then
     ok "noyau deja construit sur cette config : $apk"
@@ -247,8 +248,8 @@ else
     apk="$(_kapk)"; [ -n "$apk" ] || die "aucun apk du noyau"
     echo "$somme" > "$STAMP"
 fi
-_kok "$apk" && ok "noyau : $(basename "$apk") a ppp_async, huawei_cdc_ncm, ili9486, ads7846 et sctp" \
-    || die "$apk n a pas les modules PPP / E3372h / TFT / SCTP : la config n a pas ete prise"
+_kok "$apk" && ok "noyau : $(basename "$apk") a ppp_async, huawei_cdc_ncm, ili9486, ads7846, sctp et rfcomm" \
+    || die "$apk n a pas les modules PPP / E3372h / TFT / SCTP / RFCOMM : la config n a pas ete prise"
 
 say "build des paquets : $OURS"
 for p in $OURS; do

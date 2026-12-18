@@ -1,6 +1,6 @@
 [Unit]
 Description=c54x : le noeud GSM du Pi (le banc operator-dsp, A5/1)
-After=network-online.target sound.target
+After=network-online.target sound.target c54x-bt-hfp.service
 Wants=network-online.target
 # une fois avant : sudo c54x-noeud preparer (firmware de la couche 1)
 ConditionPathExists=/opt/GSM/firmware/board/compal_e88/layer1.highram.bin
