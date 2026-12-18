@@ -1,0 +1,33 @@
+# Le noeud GSM du Pi (c54x-noeud-pi) : bibliotheque reseau (flux IPA, RTP, SCTP)
+# Alpine n'a aucun paquet Osmocom : version publiee par Osmocom, la meme que
+# le banc Debian (depot OBS osmocom:latest).
+pkgname=libosmo-netif
+pkgver=1.8.0
+pkgrel=0
+pkgdesc="Osmocom : bibliotheque reseau (flux IPA, RTP, SCTP)"
+url="https://osmocom.org"
+arch="all"
+license="GPL-2.0-or-later"
+options="!check"
+makedepends="autoconf automake libtool linux-headers talloc-dev libosmocore-dev lksctp-tools-dev"
+subpackages="$pkgname-dev"
+source="https://downloads.osmocom.org/releases/libosmo-netif/libosmo-netif-$pkgver.tar.bz2"
+
+build() {
+	./configure \
+		--build=$CBUILD \
+		--host=$CHOST \
+		--prefix=/usr \
+		--sysconfdir=/etc \
+		--localstatedir=/var \
+		--disable-static --disable-doxygen
+	make
+}
+
+package() {
+	make DESTDIR="$pkgdir" install
+}
+
+sha512sums="
+c39513ffe1d9386f43473beb2dae4e378c3147edaa07a951a6ed415b535fe6961098b261cbe39244a8dba4ce0b688c22a854c80970269c4b54c2a0782cb4c586  libosmo-netif-1.8.0.tar.bz2
+"

@@ -1,0 +1,40 @@
+# Le noeud GSM du Pi (c54x-noeud-pi) : le pont MNCC <-> SIP (vers Asterisk)
+# Alpine n'a aucun paquet Osmocom : version publiee par Osmocom, la meme que
+# le banc Debian (depot OBS osmocom:latest). Unite systemd d'Osmocom
+# (/etc/osmocom/osmo-sip-connector.cfg, User=osmocom), non activee : le banc la demarre.
+pkgname=osmo-sip-connector
+pkgver=1.7.2
+pkgrel=0
+pkgdesc="Osmocom : le pont MNCC <-> SIP (vers Asterisk)"
+url="https://osmocom.org"
+arch="all"
+license="AGPL-3.0-or-later"
+options="!check"
+makedepends="autoconf automake libtool linux-headers talloc-dev libosmocore-dev sofia-sip-dev glib-dev"
+subpackages="$pkgname-doc"
+install="$pkgname.pre-install"
+source="https://downloads.osmocom.org/releases/osmo-sip-connector/osmo-sip-connector-$pkgver.tar.bz2"
+
+build() {
+	./configure \
+		--build=$CBUILD \
+		--host=$CHOST \
+		--prefix=/usr \
+		--sysconfdir=/etc \
+		--localstatedir=/var \
+		--disable-static \
+		--with-systemdsystemunitdir=/usr/lib/systemd/system 
+	make
+}
+
+package() {
+	make DESTDIR="$pkgdir" install
+	# pas de configuration d'usine dans /etc/osmocom : le banc y rend les
+	# siennes (install_configs d'osmo-banc-operator), sans dpkg pour
+	# reconnaitre un fichier d'usine ; les exemples restent dans la doc
+	rm -rf "$pkgdir"/etc/osmocom
+}
+
+sha512sums="
+b55f413783abf2b9f6d640e9ced1a489d7266306309fa845e2803d1ebb7f08b9e50ff1373ed3983d52c55df8f57991971796c80107adeb9dab17c6c07bb58c78  osmo-sip-connector-1.7.2.tar.bz2
+"

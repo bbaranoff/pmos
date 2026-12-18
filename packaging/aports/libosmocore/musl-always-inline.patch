@@ -1,0 +1,14 @@
+--- a/include/osmocom/core/hash.h
++++ b/include/osmocom/core/hash.h
+@@ -4,6 +4,11 @@
+    (C) 2002 Nadia Yvette Chambers, IBM */
+ 
+ #include <limits.h>
++
++/* musl : pas de __always_inline (sys/cdefs.h de la glibc) */
++#ifndef __always_inline
++#define __always_inline inline __attribute__((always_inline))
++#endif
+ #if ULONG_MAX == 4294967295
+ #define BITS_PER_LONG 32
+ #else

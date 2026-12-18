@@ -1,0 +1,30 @@
+# Le noeud GSM du Pi (c54x-noeud-pi) : les couches GPRS de l'abonne (RLC/MAC,
+# LLC, SNDCP, GMM, SM), dont le « mobile » d'OsmocomBB a besoin pour se lier.
+pkgname=libosmo-gprs
+pkgver=0.2.1
+pkgrel=0
+pkgdesc="Osmocom : couches GPRS cote abonne (RLC/MAC, LLC, SNDCP, GMM, SM)"
+url="https://osmocom.org"
+arch="all"
+license="GPL-2.0-or-later"
+options="!check"
+makedepends="autoconf automake libtool linux-headers talloc-dev libosmocore-dev"
+subpackages="$pkgname-dev"
+source="https://downloads.osmocom.org/releases/libosmo-gprs/libosmo-gprs-$pkgver.tar.bz2"
+
+build() {
+	./configure \
+		--build=$CBUILD \
+		--host=$CHOST \
+		--prefix=/usr \
+		--disable-static
+	make
+}
+
+package() {
+	make DESTDIR="$pkgdir" install
+}
+
+sha512sums="
+be1b40f22c5d93edf0eda2f8865638a03f330d49ce996693f32049bf43e82d3fabecafb8a389a982b9e6b7891dadddd86412a73a3f24f6a6d8f0e12adc1938e8  libosmo-gprs-0.2.1.tar.bz2
+"

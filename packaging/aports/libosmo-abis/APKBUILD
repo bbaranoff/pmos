@@ -1,0 +1,33 @@
+# Le noeud GSM du Pi (c54x-noeud-pi) : A-bis (IPA, TRAU, RTP)
+# Alpine n'a aucun paquet Osmocom : version publiee par Osmocom, la meme que
+# le banc Debian (depot OBS osmocom:latest).
+pkgname=libosmo-abis
+pkgver=2.2.0
+pkgrel=0
+pkgdesc="Osmocom : A-bis (IPA, TRAU, RTP)"
+url="https://osmocom.org"
+arch="all"
+license="AGPL-3.0-or-later"
+options="!check"
+makedepends="autoconf automake libtool linux-headers talloc-dev libosmocore-dev libosmo-netif-dev"
+subpackages="$pkgname-dev"
+source="https://downloads.osmocom.org/releases/libosmo-abis/libosmo-abis-$pkgver.tar.bz2"
+
+build() {
+	./configure \
+		--build=$CBUILD \
+		--host=$CHOST \
+		--prefix=/usr \
+		--sysconfdir=/etc \
+		--localstatedir=/var \
+		--disable-static --disable-ortp --disable-dahdi --disable-e1d
+	make
+}
+
+package() {
+	make DESTDIR="$pkgdir" install
+}
+
+sha512sums="
+2c214ae70e566f81177deb11cafb87365514e2eec78641b0a05ca66f9c8a5eec9b14c5a50bc441f42a738f85fad5b5f6e86966e7705481b296b9acaec2eb161d  libosmo-abis-2.2.0.tar.bz2
+"

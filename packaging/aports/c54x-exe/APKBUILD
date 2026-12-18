@@ -1,0 +1,65 @@
+# Le noeud GSM du Pi (c54x-noeud-pi) : le DSP du Calypso (TI C54x) emule hors
+# de QEMU (c54x_exe) et dspcon, comme le paquet Debian c54x-exe
+# (osmo-ppa/c54x : memes commits, meme arborescence /opt/GSM/c54x_exe).
+# c54x_exe compile des sources de l'arbre qosmo (hw/arm/calypso, contrib/hors-qemu).
+# La ROM TI n'est PAS dans ce paquet : dspcon --dl-rom-web la prend a la demande.
+# La ROM libre (rom-libre, notre assembleur C54x) : les octets construits par
+# le banc Debian (osmo-ppa/c54x/rom-libre-images, commit $_ppa).
+pkgname=c54x-exe
+pkgver=0.1_git20261217
+_commit=c247eb64d876ae4c42b65a7564641e6c8f9e22d4
+_qosmo=6b0567f56302575e4b005a1457deafd24817fc4d
+_ppa=26f8beede05e5e8df4615003da1904571a755bde
+pkgrel=0
+pkgdesc="Le DSP du Calypso (TI C54x) emule hors de QEMU, et dspcon"
+url="https://github.com/bbaranoff/c54x_exe"
+arch="aarch64 x86_64"
+license="GPL-2.0-or-later"
+options="!check !fhs"
+depends="python3 curl"
+makedepends="libosmocore-dev talloc-dev gsm-dev linux-headers"
+_rom="calypso_dsp.DROM.bin calypso_dsp.PDROM.bin calypso_dsp.PROM0.bin
+	calypso_dsp.PROM1.bin calypso_dsp.PROM2.bin calypso_dsp.PROM3.bin
+	rom.sym SHA256SUMS"
+source="c54x_exe-$_commit.tar.gz::https://github.com/bbaranoff/c54x_exe/archive/$_commit.tar.gz
+	qosmo-$_qosmo.tar.gz::https://github.com/bbaranoff/qosmo/archive/$_qosmo.tar.gz
+	"
+for _f in $_rom; do
+	source="$source rom-libre-$_ppa-$_f::https://raw.githubusercontent.com/bbaranoff/osmo-ppa/$_ppa/c54x/rom-libre-images/$_f"
+done
+builddir="$srcdir/c54x_exe-$_commit"
+
+build() {
+	make QOSMO="$srcdir/qosmo-$_qosmo" \
+		CFLAGS="$CFLAGS -O3 -g -Wall -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-sign-compare" \
+		c54x_exe dspcon
+}
+
+package() {
+	local d="$pkgdir"/opt/GSM/c54x_exe f
+	install -Dm755 c54x_exe dspcon -t "$d"/
+	install -Dm755 tools/dsp_txt2bin.py -t "$d"/tools/
+	install -Dm644 rom/SHA256SUMS.* rom/calypso_dsp.Registers.bin -t "$d"/rom/
+	install -Dm755 rom/fetch-rom.sh -t "$d"/rom/
+	for f in $_rom; do
+		install -Dm644 "$srcdir"/rom-libre-$_ppa-$f "$d"/rom-libre/images/$f
+	done
+	mkdir -p "$pkgdir"/usr/bin
+	ln -s /opt/GSM/c54x_exe/dspcon "$pkgdir"/usr/bin/dspcon
+	ln -s /opt/GSM/c54x_exe/c54x_exe "$pkgdir"/usr/bin/c54x_exe
+	# jamais la ROM TI (la libre est la notre)
+	! find "$pkgdir" -name 'calypso_dsp.*ROM*.bin' -not -path '*/rom-libre/images/*' | grep .
+}
+
+sha512sums="
+cb5deaff7d9a8c48a32bd453b6a972d318b81bc8ba5b62164175c6f713f5f2b73690294ae9e579cd5c03bbf4df7daac0c08cedefaac10ff0c391d0a8368dc29c  c54x_exe-c247eb64d876ae4c42b65a7564641e6c8f9e22d4.tar.gz
+41dc8c484015dbd1183842f699e38bd717d23f3e8f617bd3b381328dfa73fea3c67f8dc01ca52b7be6030f4ae9e728c4d8cfc9984e5253bee45ffb2e83a3f000  qosmo-6b0567f56302575e4b005a1457deafd24817fc4d.tar.gz
+cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e  rom-libre-26f8beede05e5e8df4615003da1904571a755bde-calypso_dsp.DROM.bin
+62340e9ba5e7218dc5da24599203a494e323943a2fbd2250f6ebabbfc4c6457009dc86934c2fae5db6d1407f416ec21e0170ea38a351bb846ee9f2684df72533  rom-libre-26f8beede05e5e8df4615003da1904571a755bde-calypso_dsp.PDROM.bin
+04606792e5d50cd90d7a025b11dc3784940113f48a086ee07e362cc67a75e7ff360b8b291a09b785f1ec6b4e5dee24ec3519cc54c42465816f463f9aadc2379c  rom-libre-26f8beede05e5e8df4615003da1904571a755bde-calypso_dsp.PROM0.bin
+cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e  rom-libre-26f8beede05e5e8df4615003da1904571a755bde-calypso_dsp.PROM1.bin
+cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e  rom-libre-26f8beede05e5e8df4615003da1904571a755bde-calypso_dsp.PROM2.bin
+cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e  rom-libre-26f8beede05e5e8df4615003da1904571a755bde-calypso_dsp.PROM3.bin
+19269861ed563830f3fe830ec3279e9da5a5953636749deba4ec90083280bb5a06f7d238ae82fd6042cf247f5dc29a570f66a3a3f71e48bc8a7473030d2bd71a  rom-libre-26f8beede05e5e8df4615003da1904571a755bde-rom.sym
+ff58728c1eabed83c7f62f3a1ab7ee6a65f70e9d2d02650a4939327718ba5eccc75f43adf926fbb0076939b69f9b34e4809119d4236fb36ffe49f5866bdbbf46  rom-libre-26f8beede05e5e8df4615003da1904571a755bde-SHA256SUMS
+"

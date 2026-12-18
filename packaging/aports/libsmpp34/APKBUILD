@@ -1,0 +1,33 @@
+# Le noeud GSM du Pi (c54x-noeud-pi) : SMPP 3.4 (le SMSC d'osmo-msc)
+# Alpine n'a aucun paquet Osmocom : version publiee par Osmocom, la meme que
+# le banc Debian (depot OBS osmocom:latest).
+pkgname=libsmpp34
+pkgver=1.14.6
+pkgrel=0
+pkgdesc="Osmocom : SMPP 3.4 (le SMSC d'osmo-msc)"
+url="https://osmocom.org"
+arch="all"
+license="LGPL-2.1-or-later"
+options="!check"
+makedepends="autoconf automake libtool linux-headers talloc-dev libxml2-dev"
+subpackages="$pkgname-dev"
+source="https://downloads.osmocom.org/releases/libsmpp34/libsmpp34-$pkgver.tar.bz2"
+
+build() {
+	./configure \
+		--build=$CBUILD \
+		--host=$CHOST \
+		--prefix=/usr \
+		--sysconfdir=/etc \
+		--localstatedir=/var \
+		--disable-static 
+	make
+}
+
+package() {
+	make DESTDIR="$pkgdir" install
+}
+
+sha512sums="
+08e044ac8a37032c3ae806264b28bbb5383cdac33e8d5627d924b0ea024bde70d1c918ce2fd4d5c8a68e16f2934582eedc0cc3e4d799963be5035c03191d8ebc  libsmpp34-1.14.6.tar.bz2
+"

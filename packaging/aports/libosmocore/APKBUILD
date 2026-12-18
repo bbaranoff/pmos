@@ -1,0 +1,57 @@
+# Le noeud GSM du Pi (c54x-noeud-pi) : la bibliotheque commune d'Osmocom.
+# Alpine (main, community, testing) n'a aucun paquet Osmocom : celui-ci part
+# de la version publiee par Osmocom, la meme que le banc Debian (OBS latest).
+pkgname=libosmocore
+pkgver=1.14.2
+pkgrel=1
+pkgdesc="Osmocom : bibliotheque commune (GSM, codage, VTY, CTRL, SIM...)"
+url="https://osmocom.org/projects/libosmocore"
+arch="all"
+license="GPL-2.0-or-later"
+options="!check"
+makedepends="
+	autoconf
+	automake
+	libtool
+	linux-headers
+	talloc-dev
+	liburing-dev
+	lksctp-tools-dev
+	libmnl-dev
+	libusb-dev
+	pcsc-lite-dev
+	python3
+	"
+subpackages="$pkgname-dev $pkgname-utils"
+source="https://downloads.osmocom.org/releases/libosmocore/libosmocore-$pkgver.tar.bz2
+	musl-always-inline.patch
+	"
+
+build() {
+	./configure \
+		--build=$CBUILD \
+		--host=$CHOST \
+		--prefix=/usr \
+		--sysconfdir=/etc \
+		--localstatedir=/var \
+		--disable-doxygen \
+		--disable-gnutls \
+		--disable-sctp-tests \
+		--disable-uring-tests \
+		--disable-static
+	make
+}
+
+package() {
+	make DESTDIR="$pkgdir" install
+}
+
+utils() {
+	pkgdesc="Osmocom : outils de libosmocore (osmo-arfcn, osmo-auc-gen...)"
+	amove usr/bin
+}
+
+sha512sums="
+a571516e7439ecef2f29c9abc80192e4b078fc7934757b06f1beb2f1ee6c9985de2451a4bda5495a9e2fb8aee36b1c5e77014144e24b759cd7ace4156bc14b28  libosmocore-1.14.2.tar.bz2
+cefbaa53b1849805f07c8064cf3e238afb9a61e951bf85c10e7e393e0ca0b25cbf351ede674270da79f54f775e6043e9b19c4a3c6232dc5a1142a2e3fe7d0feb  musl-always-inline.patch
+"

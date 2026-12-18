@@ -1,0 +1,40 @@
+# Le noeud GSM du Pi (c54x-noeud-pi) : la passerelle media (RTP, MGCP) et libosmo-mgcp-client
+# Alpine n'a aucun paquet Osmocom : version publiee par Osmocom, la meme que
+# le banc Debian (depot OBS osmocom:latest). Unite systemd d'Osmocom
+# (/etc/osmocom/osmo-mgw.cfg, User=osmocom), non activee : le banc la demarre.
+pkgname=osmo-mgw
+pkgver=1.16.1
+pkgrel=0
+pkgdesc="Osmocom : la passerelle media (RTP, MGCP) et libosmo-mgcp-client"
+url="https://osmocom.org"
+arch="all"
+license="AGPL-3.0-or-later"
+options="!check"
+makedepends="autoconf automake libtool linux-headers talloc-dev libosmocore-dev libosmo-netif-dev libosmo-abis-dev"
+subpackages="$pkgname-dev $pkgname-libs $pkgname-doc"
+install="$pkgname.pre-install"
+source="https://downloads.osmocom.org/releases/osmo-mgw/osmo-mgw-$pkgver.tar.bz2"
+
+build() {
+	./configure \
+		--build=$CBUILD \
+		--host=$CHOST \
+		--prefix=/usr \
+		--sysconfdir=/etc \
+		--localstatedir=/var \
+		--disable-static \
+		--with-systemdsystemunitdir=/usr/lib/systemd/system 
+	make
+}
+
+package() {
+	make DESTDIR="$pkgdir" install
+	# pas de configuration d'usine dans /etc/osmocom : le banc y rend les
+	# siennes (install_configs d'osmo-banc-operator), sans dpkg pour
+	# reconnaitre un fichier d'usine ; les exemples restent dans la doc
+	rm -rf "$pkgdir"/etc/osmocom
+}
+
+sha512sums="
+d859d7fc5422985ea9ac2099cd7bb1119183a7789ac594d4bfb23bec43d00d8f1d1972f0723c5792f1c4a775df2928f580e332ac61c3a7e16b04b740f7f55433  osmo-mgw-1.16.1.tar.bz2
+"
