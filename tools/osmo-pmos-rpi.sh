@@ -34,7 +34,8 @@
 #   JOBS=4 osmo-pmos-rpi          fewer cores
 # Environment: OSMO_PMOS_BRANCH (v26.06), OSMO_PMB_WORK (~/.local/var/pmbootstrap-rpi4),
 # OSMO_RPI_OUT (<repo>/dist), OSMO_RPI_EXTRA (more packages, comma-separated),
-# OSMO_PMOS_PASSWORD (147147, the bench's default PIN: change it with passwd).
+# OSMO_PMOS_PASSWORD (147147, the bench's default PIN: change it with passwd),
+# OSMO_RPI_VERSION (a name for the release: rc0 -> rpi4-phosh-rc0.img.xz, rpi4-apks-rc0.tar).
 #
 # Root accepted (pmbootstrap --as-root); under a regular account pmbootstrap
 # asks for sudo itself. Does not touch the QEMU bench (its own config
@@ -63,6 +64,8 @@ OUT="${OSMO_RPI_OUT:-$REPO/dist}"
 { mkdir -p "$OUT" 2>/dev/null && [ -w "$OUT" ]; } || OUT="$HOME/osmo-pmos-rpi"
 JOBS="${JOBS:-$(nproc)}"
 PASS="${OSMO_PMOS_PASSWORD:-147147}"
+SUF="${OSMO_RPI_VERSION:+-$OSMO_RPI_VERSION}"
+IMG_XZ="rpi4-phosh$SUF.img.xz"; APKS_TAR="rpi4-apks$SUF.tar"
 DEVICE=osmo-rpi4
 # THE PACKAGES OF THE IMAGE, on top of Phosh and its extras. One list, easy to
 # extend (OSMO_RPI_EXTRA=foo,bar). Ours come from packaging/aports (OURS).
@@ -81,7 +84,7 @@ for a in "$@"; do
         --no-install) INSTALL=0 ;;
         --rebuild)    REBUILD=1 ;;
         --init)       INIT_ONLY=1 ;;
-        -h|--help)    sed -n '2,46p' "$0"; exit 0 ;;
+        -h|--help)    sed -n '2,47p' "$0"; exit 0 ;;
         *) echo "argument inconnu : $a (--init|--rebuild|--no-install|--sans-noeud)" >&2; exit 2 ;;
     esac
 done
@@ -275,10 +278,10 @@ for p in linux-postmarketos-stable device-osmo-rpi4 device-osmo-rpi4-nonfree-fir
     [ -n "$f" ] && cp -f "$f" "$_tmp/"
 done
 cp -f "$WORK"/config_abuild/*.rsa.pub "$_tmp/" 2>/dev/null
-( cd "$_tmp" && sha256sum *.apk *.rsa.pub > SHA256SUMS && tar cf "$OUT/rpi4-apks.tar" * ) || die "rpi4-apks.tar"
+( cd "$_tmp" && sha256sum *.apk *.rsa.pub > SHA256SUMS && tar cf "$OUT/$APKS_TAR" * ) || die "$APKS_TAR"
 rm -r "$_tmp"
-( cd "$OUT" && sha256sum rpi4-apks.tar > rpi4-apks.tar.sha256 )
-ok "paquets pour un Pi deja installe : $OUT/rpi4-apks.tar ($(tar tf "$OUT/rpi4-apks.tar" | grep -c '\.apk$') apk)"
+( cd "$OUT" && sha256sum "$APKS_TAR" > "$APKS_TAR.sha256" )
+ok "paquets pour un Pi deja installe : $OUT/$APKS_TAR ($(tar tf "$OUT/$APKS_TAR" | grep -c '\.apk$') apk)"
 [ "$INSTALL" = 1 ] || { ok "fini (--no-install)"; exit 0; }
 
 # ── the image ───────────────────────────────────────────────────────────────
@@ -286,10 +289,10 @@ say "installation (rootfs + image SD, mot de passe $PASS)..."
 pmb -y install --password "$PASS" || die "install echoue - $WORK/log.txt"
 IMG="$WORK/chroot_native/home/pmos/rootfs/$DEVICE.img"
 [ -f "$IMG" ] || die "image absente : $IMG"
-say "compression : $OUT/rpi4-phosh.img.xz"
-rm -f "$OUT/rpi4-phosh.img.xz"
-xz -T0 -6 -c "$IMG" > "$OUT/rpi4-phosh.img.xz.part" && mv -f "$OUT/rpi4-phosh.img.xz.part" "$OUT/rpi4-phosh.img.xz" \
+say "compression : $OUT/$IMG_XZ"
+rm -f "$OUT/$IMG_XZ"
+xz -T0 -6 -c "$IMG" > "$OUT/$IMG_XZ.part" && mv -f "$OUT/$IMG_XZ.part" "$OUT/$IMG_XZ" \
     || die "compression echouee"
-( cd "$OUT" && sha256sum rpi4-phosh.img.xz > rpi4-phosh.img.xz.sha256 )
-ok "image : $OUT/rpi4-phosh.img.xz ($(du -h "$OUT/rpi4-phosh.img.xz" | cut -f1)) - $(cut -d' ' -f1 < "$OUT/rpi4-phosh.img.xz.sha256")"
-echo "    xzcat $OUT/rpi4-phosh.img.xz | sudo dd of=/dev/sdX bs=4M conv=fsync status=progress"
+( cd "$OUT" && sha256sum "$IMG_XZ" > "$IMG_XZ.sha256" )
+ok "image : $OUT/$IMG_XZ ($(du -h "$OUT/$IMG_XZ" | cut -f1)) - $(cut -d' ' -f1 < "$OUT/$IMG_XZ.sha256")"
+echo "    xzcat $OUT/$IMG_XZ | sudo dd of=/dev/sdX bs=4M conv=fsync status=progress"
