@@ -24,7 +24,7 @@
 # libre est dans c54x-exe) et le firmware (qosmocon --dl-l1-web).
 pkgname=c54x-noeud-pi
 pkgver=0.1.0
-pkgrel=8
+pkgrel=9
 pkgdesc="c54x.org : le noeud GSM du Pi (le banc operator-dsp, osmo-web local)"
 url="https://c54x.org"
 arch="aarch64 x86_64"
