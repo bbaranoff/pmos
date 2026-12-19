@@ -6,7 +6,7 @@
 pkgname=device-osmo-rpi4
 pkgdesc="Raspberry Pi 4 (osmo, cle Huawei E3372h, ecran TFT 3.5 SPI)"
 pkgver=1
-pkgrel=9
+pkgrel=10
 url="https://github.com/bbaranoff/pmos"
 license="MIT"
 arch="aarch64"
