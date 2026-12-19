@@ -12,3 +12,7 @@ text-scaling-factor=0.8
 
 [sm.puri.phosh.lockscreen]
 require-unlock=false
+
+[sm.puri.phoc]
+# les applis GNOME veulent 360 px de large, le TFT en a 320 : phoc les reduit au lieu de les couper
+scale-to-fit=true
