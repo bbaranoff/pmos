@@ -1,0 +1,19 @@
+[Unit]
+Description=c54x : premier demarrage, prepare le noeud (firmware de la couche 1) puis le lance
+# seulement tant que le firmware n'est pas la : une fois pret, ce service ne fait plus rien
+ConditionPathExists=!/opt/GSM/firmware/board/compal_e88/layer1.highram.bin
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=HOME=/root
+# le telechargement du firmware demande le reseau : on reessaie toutes les minutes
+ExecStart=/usr/bin/c54x-noeud preparer
+ExecStartPost=/usr/bin/systemctl --no-block start c54x-noeud.service
+Restart=on-failure
+RestartSec=60
+TimeoutStartSec=1800
+
+[Install]
+WantedBy=multi-user.target
