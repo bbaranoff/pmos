@@ -6,7 +6,7 @@
 pkgname=device-osmo-rpi4
 pkgdesc="Raspberry Pi 4 (osmo, cle Huawei E3372h, ecran TFT 3.5 SPI)"
 pkgver=1
-pkgrel=11
+pkgrel=12
 url="https://github.com/bbaranoff/pmos"
 license="MIT"
 arch="aarch64"
@@ -19,6 +19,7 @@ depends="
 	osmo-e3372h
 	grim
 	py3-evdev
+	pipewire-spa-bluez
 	"
 makedepends="devicepkg-dev dtc"
 triggers="$pkgname.trigger=/boot/dtbs/broadcom"
