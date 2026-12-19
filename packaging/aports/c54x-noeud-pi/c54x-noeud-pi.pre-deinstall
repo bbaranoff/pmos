@@ -1,8 +1,4 @@
 #!/bin/sh
-for u in c54x-modem-pty.service c54x-modem-banc.service; do
-	systemctl disable --now "$u" >/dev/null 2>&1
-	rm -f /etc/systemd/system/c54x-noeud.service.wants/$u
-done
 for u in c54x-noeud.service c54x-osmo-web.service c54x-bt-hfp.service; do
 	systemctl disable --now "$u" >/dev/null 2>&1
 	rm -f /etc/systemd/system/multi-user.target.wants/$u

@@ -1,4 +1,4 @@
-# Le modem AT du banc (c54x-modem-pty, paquet c54x-noeud-pi) : la pty BSD
+# Le modem AT du banc (c54x-modem-pty, paquet c54x-modem-banc) : la pty BSD
 # ttyp0, que ModemManager ignore sans ces etiquettes (pas de materiel).
 # Seulement une fois le maitre ouvert (/run/c54x/modem-pty, pose par
 # c54x-modem-pty) : sonde trop tot, ttyp0 repond EIO et MM l'ecarte.

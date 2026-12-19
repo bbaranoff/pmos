@@ -1,0 +1,18 @@
+#!/bin/sh
+# c54x-modem-banc-cle CLE_PUBLIQUE - autorise le PC dont c'est la cle (paquet Debian
+# c54x-pi-banc : « c54x-pi-banc cle ») a amener son banc sur ce Pi. La cle ne peut
+# QUE publier les ports du banc sur 127.0.0.1 (ni shell, ni autre port).
+#   c54x-modem-banc-cle "ssh-ed25519 AAAA... pc-banc"
+set -e
+[ -n "$1" ] || { sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+case "$1" in ssh-ed25519\ *|ssh-rsa\ *|ecdsa-*) ;; *) echo "cle publique ssh attendue" >&2; exit 2;; esac
+U=user; H=$(getent passwd $U | cut -d: -f6); [ -n "$H" ] || { echo "pas d'utilisateur $U" >&2; exit 1; }
+O='restrict,port-forwarding,permitlisten="127.0.0.1:4242",permitlisten="127.0.0.1:4247",permitlisten="127.0.0.1:4254",permitlisten="127.0.0.1:5038"'
+K=$(echo "$1" | awk '{print $2}')
+install -d -m700 -o $U -g $U "$H/.ssh"
+touch "$H/.ssh/authorized_keys"
+grep -v -F "$K" "$H/.ssh/authorized_keys" > "$H/.ssh/authorized_keys.n" || true
+echo "$O $1" >> "$H/.ssh/authorized_keys.n"
+mv "$H/.ssh/authorized_keys.n" "$H/.ssh/authorized_keys"
+chown $U:$U "$H/.ssh/authorized_keys"; chmod 600 "$H/.ssh/authorized_keys"
+echo "cle autorisee (ports du banc seulement) pour $U"

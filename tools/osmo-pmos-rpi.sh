@@ -30,7 +30,10 @@
 #   osmo-pmos-rpi --init          pmbootstrap, pmaports, kernel config, aports: no build
 #   osmo-pmos-rpi --rebuild       recompile the kernel even if the apk is there
 #   osmo-pmos-rpi --no-install    the packages only, no image
-#   osmo-pmos-rpi --sans-noeud    without the GSM node (the v1 image: c54x.org only)
+#   osmo-pmos-rpi --sans-noeud    without the GSM node (default on rpi4: the Pi 4 does not hold a call
+#                                 on its own emulated bench; its modem AT, c54x-modem-banc, plays the
+#                                 bench of a PC brought by the PC's tunnel, Debian package c54x-pi-banc)
+#   osmo-pmos-rpi --avec-noeud    with the GSM node (c54x-noeud-pi; default on opi5max)
 #   JOBS=4 osmo-pmos-rpi          fewer cores
 # Environment: OSMO_PMOS_BRANCH (v26.06), OSMO_PMB_WORK (~/.local/var/pmbootstrap-rpi4),
 # OSMO_RPI_OUT (<repo>/dist), OSMO_RPI_EXTRA (more packages, comma-separated),
@@ -84,23 +87,26 @@ SUF="${OSMO_RPI_VERSION:+-$OSMO_RPI_VERSION}"
 IMG_XZ="$CARTE-phosh$SUF.img.xz"; APKS_TAR="$CARTE-apks$SUF.tar"
 # THE PACKAGES OF THE IMAGE, on top of Phosh and its extras. One list, easy to
 # extend (OSMO_RPI_EXTRA=foo,bar). Ours come from packaging/aports (OURS).
-OURS="osmo-e3372h c54x-site c54x-tel $DEVPKGS network-monitor"
+OURS="osmo-e3372h c54x-site c54x-tel c54x-modem-banc $DEVPKGS network-monitor"
 # THE PI'S OWN GSM NODE (v2, c54x-noeud-pi): the bench of operator-dsp ported
 # to apk (packaging/aports), in build order. Built only when their apk is
 # missing or older (no --force: qosmo alone is long). --sans-noeud: without.
 BANC="libosmocore libosmo-netif libsmpp34 libosmo-sigtran libosmo-abis osmo-hlr osmo-mgw
  osmo-msc osmo-bsc osmo-bts osmo-sip-connector libosmo-gprs osmo-gapk osmocom-bb-host
  c54x-exe qosmo osmo-banc-pbx osmo-banc-operator osmo-banc-interface osmo-gtk osmo-all c54x-noeud-pi"
-RPI_EXTRA="device-$DEVICE-nonfree-firmware,osmo-e3372h,c54x-site,c54x-tel,network-monitor,pulseaudio-utils,modemmanager,usb-modeswitch,ppp,networkmanager-wwan,networkmanager-ppp,alsa-utils,socat,picocom,minicom,openssh-server"
+RPI_EXTRA="device-$DEVICE-nonfree-firmware,osmo-e3372h,c54x-site,c54x-tel,c54x-modem-banc,network-monitor,pulseaudio-utils,modemmanager,usb-modeswitch,ppp,networkmanager-wwan,networkmanager-ppp,alsa-utils,socat,picocom,minicom,openssh-server"
 INSTALL=1; REBUILD=0; INIT_ONLY=0; NOEUD=1
+# [2026-12-19] the Pi 4 does not hold a call on its own bench (the emulated radio saturates its 4 cores)
+[ "$CARTE" = rpi4 ] && NOEUD=0
 for a in "$@"; do
     case "$a" in
         --sans-noeud) NOEUD=0 ;;
+        --avec-noeud) NOEUD=1 ;;
         --no-install) INSTALL=0 ;;
         --rebuild)    REBUILD=1 ;;
         --init)       INIT_ONLY=1 ;;
         -h|--help)    sed -n '2,55p' "$0"; exit 0 ;;
-        *) echo "argument inconnu : $a (--init|--rebuild|--no-install|--sans-noeud)" >&2; exit 2 ;;
+        *) echo "argument inconnu : $a (--init|--rebuild|--no-install|--sans-noeud|--avec-noeud)" >&2; exit 2 ;;
     esac
 done
 [ "$NOEUD" = 1 ] || BANC=""

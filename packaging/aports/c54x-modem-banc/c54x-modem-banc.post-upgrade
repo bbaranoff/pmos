@@ -1,0 +1,11 @@
+#!/bin/sh
+# le modem du banc au demarrage (barres 2G, GNOME Appels, SMS)
+for u in c54x-modem-banc.service c54x-modem-pty.service; do
+	rm -f /etc/systemd/system/c54x-noeud.service.wants/$u
+	systemctl enable "$u" >/dev/null 2>&1 || {
+		mkdir -p /etc/systemd/system/multi-user.target.wants
+		ln -sf /usr/lib/systemd/system/$u /etc/systemd/system/multi-user.target.wants/$u
+	}
+done
+udevadm control --reload >/dev/null 2>&1
+exit 0

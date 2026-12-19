@@ -1,0 +1,51 @@
+# c54x-modem-banc : LE MODEM AT DU BANC, sans le banc. Le mobile d'un banc GSM
+# devient un vrai modem pour ModemManager (barres 2G de Phosh, GNOME Appels,
+# SMS) : osmo-phonesim-banc (c54x-modem-banc.service) joue le modem AT,
+# c54x-modem-pty le met sur la pty BSD /dev/ttyp0 que 60-c54x-modem.rules donne
+# a MM. Le banc est lu sur 127.0.0.1 : celui du Pi (c54x-noeud-pi) ou celui d'un
+# PC qui y amene ses ports par ssh -R (paquet Debian c54x-pi-banc, cote PC ;
+# c54x-modem-banc-cle autorise sa cle, restreinte a ces ports). Le Pi 4 ne tient
+# pas un appel sur son propre banc : le banc d'un PC est la voie normale.
+pkgname=c54x-modem-banc
+pkgver=0.1.0
+pkgrel=0
+pkgdesc="c54x.org : le modem AT d'un banc GSM (local ou d'un PC) pour ModemManager"
+url="https://c54x.org"
+arch="noarch"
+license="GPL-3.0-or-later"
+options="!check"
+depends="python3 modemmanager openssh-server"
+install="$pkgname.post-install $pkgname.post-upgrade $pkgname.pre-deinstall"
+_phonesim=f468a560fe992a907d1a2cf9c618ae3b3ff65a89
+source="
+	c54x-modem-pty
+	c54x-modem-pty.service
+	c54x-modem-banc.service
+	c54x-modem.rules
+	modem-banc.conf
+	sshd-banc-distant.conf
+	c54x-modem-banc-cle
+	osmo-phonesim-banc-$_phonesim.py::https://raw.githubusercontent.com/bbaranoff/osmo-operator/$_phonesim/tools/osmo-phonesim-banc.py
+	"
+
+package() {
+	install -Dm755 "$srcdir"/osmo-phonesim-banc-$_phonesim.py \
+		"$pkgdir"/usr/libexec/c54x/osmo-phonesim-banc.py
+	install -Dm755 "$srcdir"/c54x-modem-pty "$pkgdir"/usr/bin/c54x-modem-pty
+	install -Dm755 "$srcdir"/c54x-modem-banc-cle "$pkgdir"/usr/bin/c54x-modem-banc-cle
+	install -Dm644 "$srcdir"/c54x-modem-banc.service \
+		"$pkgdir"/usr/lib/systemd/system/c54x-modem-banc.service
+	install -Dm644 "$srcdir"/c54x-modem-pty.service \
+		"$pkgdir"/usr/lib/systemd/system/c54x-modem-pty.service
+	install -Dm644 "$srcdir"/c54x-modem.rules \
+		"$pkgdir"/usr/lib/udev/rules.d/60-c54x-modem.rules
+	install -Dm644 "$srcdir"/modem-banc.conf "$pkgdir"/etc/c54x/modem-banc.conf
+	install -Dm644 "$srcdir"/sshd-banc-distant.conf \
+		"$pkgdir"/etc/ssh/sshd_config.d/60-c54x-banc-distant.conf
+	printf 'enable c54x-modem-banc.service\nenable c54x-modem-pty.service\n' | \
+		install -Dm644 /dev/stdin "$pkgdir"/usr/lib/systemd/system-preset/80-c54x-modem-banc.preset
+}
+
+# filled by tools/osmo-pmos-rpi.sh (pmbootstrap checksum) in its pmaports copy
+sha512sums="
+"

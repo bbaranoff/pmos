@@ -1,0 +1,6 @@
+#!/bin/sh
+for u in c54x-modem-pty.service c54x-modem-banc.service; do
+	systemctl disable --now "$u" >/dev/null 2>&1
+	rm -f /etc/systemd/system/multi-user.target.wants/$u /etc/systemd/system/c54x-noeud.service.wants/$u
+done
+exit 0
