@@ -24,7 +24,7 @@
 # libre est dans c54x-exe) et le firmware (qosmocon --dl-l1-web).
 pkgname=c54x-noeud-pi
 pkgver=0.1.0
-pkgrel=7
+pkgrel=8
 pkgdesc="c54x.org : le noeud GSM du Pi (le banc operator-dsp, osmo-web local)"
 url="https://c54x.org"
 arch="aarch64 x86_64"
@@ -62,7 +62,7 @@ depends="
 	osmo-gtk
 	"
 # osmo-phonesim-banc.py du depot osmo-operator, a ce commit
-_phonesim=c247c9e216762a85fc05f4f0819173ac6e2b8ec6
+_phonesim=f468a560fe992a907d1a2cf9c618ae3b3ff65a89
 install="$pkgname.post-install $pkgname.post-upgrade $pkgname.pre-deinstall"
 source="
 	c54x-noeud
