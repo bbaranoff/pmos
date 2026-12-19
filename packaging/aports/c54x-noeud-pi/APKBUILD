@@ -24,7 +24,7 @@
 # libre est dans c54x-exe) et le firmware (qosmocon --dl-l1-web).
 pkgname=c54x-noeud-pi
 pkgver=0.1.0
-pkgrel=6
+pkgrel=7
 pkgdesc="c54x.org : le noeud GSM du Pi (le banc operator-dsp, osmo-web local)"
 url="https://c54x.org"
 arch="aarch64 x86_64"
@@ -69,6 +69,8 @@ source="
 	noeud-pi.conf
 	c54x-noeud.service
 	c54x-noeud-preparer.service
+	c54x-banc-veille
+	c54x-crond.service
 	c54x-osmo-web.service
 	c54x-noeud-modules.conf
 	c54x-noeud-tmpfiles.conf
@@ -102,6 +104,9 @@ package() {
 		"$pkgdir"/usr/lib/systemd/system/c54x-noeud.service
 	install -Dm644 "$srcdir"/c54x-noeud-preparer.service \
 		"$pkgdir"/usr/lib/systemd/system/c54x-noeud-preparer.service
+	install -Dm755 "$srcdir"/c54x-banc-veille "$pkgdir"/usr/bin/c54x-banc-veille
+	install -Dm644 "$srcdir"/c54x-crond.service \
+		"$pkgdir"/usr/lib/systemd/system/c54x-crond.service
 	install -Dm644 "$srcdir"/c54x-osmo-web.service \
 		"$pkgdir"/usr/lib/systemd/system/c54x-osmo-web.service
 	install -Dm644 "$srcdir"/c54x-noeud-modules.conf \

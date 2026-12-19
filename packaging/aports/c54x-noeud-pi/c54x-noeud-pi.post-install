@@ -1,7 +1,7 @@
 #!/bin/sh
 # active le noeud : osmo-web (127.0.0.1) et le banc (demarre seulement une fois
 # le firmware de la couche 1 la : sudo c54x-noeud preparer)
-for u in c54x-osmo-web.service c54x-bt-hfp.service c54x-noeud.service c54x-noeud-preparer.service; do
+for u in c54x-osmo-web.service c54x-bt-hfp.service c54x-noeud.service c54x-noeud-preparer.service c54x-crond.service; do
 	systemctl enable "$u" >/dev/null 2>&1 || {
 		mkdir -p /etc/systemd/system/multi-user.target.wants
 		ln -sf /usr/lib/systemd/system/$u /etc/systemd/system/multi-user.target.wants/$u
@@ -14,6 +14,12 @@ for u in c54x-modem-banc.service c54x-modem-pty.service; do
 		ln -sf /usr/lib/systemd/system/$u /etc/systemd/system/c54x-noeud.service.wants/$u
 	}
 done
+# la veille du banc : cron relance le noeud si le telephone emule reste bloque
+mkdir -p /etc/crontabs
+touch /etc/crontabs/root
+grep -q c54x-banc-veille /etc/crontabs/root || echo "* * * * * /usr/bin/c54x-banc-veille" >> /etc/crontabs/root
+# le telephone (c54x-tel, GNOME Calls, SMS) passe par le banc de ce Pi par defaut
+[ -s /etc/c54x/noeud ] || { mkdir -p /etc/c54x; echo http://127.0.0.1:8080 > /etc/c54x/noeud; }
 udevadm control --reload >/dev/null 2>&1
 mkdir -p /etc/c54x
 mkdir -p -m 1777 /var/log/osmocom

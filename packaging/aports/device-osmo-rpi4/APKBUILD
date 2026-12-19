@@ -6,7 +6,7 @@
 pkgname=device-osmo-rpi4
 pkgdesc="Raspberry Pi 4 (osmo, cle Huawei E3372h, ecran TFT 3.5 SPI)"
 pkgver=1
-pkgrel=8
+pkgrel=9
 url="https://github.com/bbaranoff/pmos"
 license="MIT"
 arch="aarch64"
@@ -41,6 +41,7 @@ source="
 	c54x-souris-tactile
 	c54x-souris-tactile.service
 	c54x-vnc
+	90_osmo-rpi4.gschema.override
 	c54x-vnc.service
 	60_c54x-vnc.nft
 	c54x-dnssec.conf
@@ -77,6 +78,8 @@ package() {
 	# l'ecran SPI en VNC (wayvnc ne le capture pas) : grim + tactile virtuel,
 	# port 5900 ouvert au reseau local et a l'USB seulement (60_c54x-vnc.nft)
 	install -Dm755 "$srcdir"/c54x-vnc "$pkgdir"/usr/bin/c54x-vnc
+	install -Dm644 "$srcdir"/90_osmo-rpi4.gschema.override \
+		"$pkgdir"/usr/share/glib-2.0/schemas/90_osmo-rpi4.gschema.override
 	install -Dm644 "$srcdir"/c54x-vnc.service \
 		"$pkgdir"/usr/lib/systemd/system/c54x-vnc.service
 	install -Dm644 "$srcdir"/60_c54x-vnc.nft "$pkgdir"/etc/nftables.d/60_c54x-vnc.nft

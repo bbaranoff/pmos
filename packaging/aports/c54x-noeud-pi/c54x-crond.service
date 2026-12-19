@@ -1,0 +1,9 @@
+[Unit]
+Description=c54x : crond (busybox), dont la veille du banc (c54x-banc-veille chaque minute)
+After=network.target
+
+[Service]
+ExecStart=/usr/sbin/crond -f -l 8 -c /etc/crontabs
+
+[Install]
+WantedBy=multi-user.target

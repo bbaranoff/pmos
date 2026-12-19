@@ -1,0 +1,14 @@
+# Reglages par defaut de Phosh pour le Pi (c54x) : clavier francais, Alt+Q ferme
+# la fenetre (Alt+F4 est souvent une touche speciale sur les portables, via Remmina),
+# texte un peu plus petit pour l'ecran 320x480, pas de code au deverrouillage.
+[org.gnome.desktop.input-sources]
+sources=[('xkb', 'fr')]
+
+[org.gnome.desktop.wm.keybindings]
+close=['<Alt>F4', '<Alt>q']
+
+[org.gnome.desktop.interface]
+text-scaling-factor=0.8
+
+[sm.puri.phosh.lockscreen]
+require-unlock=false
