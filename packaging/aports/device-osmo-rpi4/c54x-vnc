@@ -77,6 +77,12 @@ TOUCHES = {0xff08: e.KEY_BACKSPACE, 0xff09: e.KEY_TAB, 0xff0d: e.KEY_ENTER, 0xff
            0xff51: e.KEY_LEFT, 0xff52: e.KEY_UP, 0xff53: e.KEY_RIGHT, 0xff54: e.KEY_DOWN,
            0xffff: e.KEY_DELETE, 0xff50: e.KEY_HOME, 0xff57: e.KEY_END, 0x20: e.KEY_SPACE,
            0xffe1: e.KEY_LEFTSHIFT, 0xffe2: e.KEY_RIGHTSHIFT, 0xffe3: e.KEY_LEFTCTRL, 0xffe9: e.KEY_LEFTALT}
+# F1..F12 (Alt+F4 ferme la fenetre GTK courante dans phoc), Super, Ctrl/Alt droits, pages
+for i in range(12):
+    TOUCHES[0xffbe + i] = getattr(e, "KEY_F%d" % (i + 1))
+TOUCHES.update({0xffeb: e.KEY_LEFTMETA, 0xffec: e.KEY_RIGHTMETA, 0xffe4: e.KEY_RIGHTCTRL,
+                0xffea: e.KEY_RIGHTALT, 0xfe03: e.KEY_RIGHTALT, 0xff55: e.KEY_PAGEUP,
+                0xff56: e.KEY_PAGEDOWN, 0xff63: e.KEY_INSERT})
 for i, c in enumerate("abcdefghijklmnopqrstuvwxyz"):
     TOUCHES[ord(c)] = getattr(e, "KEY_" + c.upper())
 for c in "0123456789":
