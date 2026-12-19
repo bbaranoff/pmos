@@ -14,6 +14,8 @@ import subprocess
 import threading
 import time
 
+import ctypes
+import re
 from evdev import UInput, AbsInfo, ecodes as e
 
 PORT = int(os.environ.get("C54X_VNC_PORT", "5900"))
@@ -83,6 +85,9 @@ for i in range(12):
 TOUCHES.update({0xffeb: e.KEY_LEFTMETA, 0xffec: e.KEY_RIGHTMETA, 0xffe4: e.KEY_RIGHTCTRL,
                 0xffea: e.KEY_RIGHTALT, 0xfe03: e.KEY_RIGHTALT, 0xff55: e.KEY_PAGEUP,
                 0xff56: e.KEY_PAGEDOWN, 0xff63: e.KEY_INSERT})
+MODIFS = {0xffe1: e.KEY_LEFTSHIFT, 0xffe2: e.KEY_RIGHTSHIFT, 0xffe3: e.KEY_LEFTCTRL,
+          0xffe4: e.KEY_RIGHTCTRL, 0xffe9: e.KEY_LEFTALT, 0xffea: e.KEY_RIGHTALT,
+          0xfe03: e.KEY_RIGHTALT, 0xffeb: e.KEY_LEFTMETA, 0xffec: e.KEY_RIGHTMETA}
 for i, c in enumerate("abcdefghijklmnopqrstuvwxyz"):
     TOUCHES[ord(c)] = getattr(e, "KEY_" + c.upper())
 for c in "0123456789":
@@ -90,6 +95,53 @@ for c in "0123456789":
 for c, k in {".": e.KEY_DOT, ",": e.KEY_COMMA, "-": e.KEY_MINUS, "/": e.KEY_SLASH, "=": e.KEY_EQUAL,
              ";": e.KEY_SEMICOLON, "'": e.KEY_APOSTROPHE}.items():
     TOUCHES[ord(c)] = k
+
+
+def disposition():
+    """La disposition clavier de Phosh (gsettings de l'utilisateur), 'us' sinon."""
+    try:
+        o = subprocess.run(["su", "user", "-c", "XDG_RUNTIME_DIR=/run/user/10000 "
+                            "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/10000/bus "
+                            "gsettings get org.gnome.desktop.input-sources sources"],
+                           capture_output=True, text=True, timeout=10).stdout
+        m = re.search(r"'xkb',\s*'([^']+)'", o)
+        if m:
+            lay, _, var = m.group(1).partition("+")
+            return lay, var
+    except Exception:
+        pass
+    return "us", ""
+
+
+def table_xkb(lay, var):
+    """keysym -> (code evdev, shift, altgr), d'apres libxkbcommon (celle de phoc)."""
+    class Noms(ctypes.Structure):
+        _fields_ = [(n, ctypes.c_char_p) for n in ("rules", "model", "layout", "variant", "options")]
+    x = ctypes.CDLL("libxkbcommon.so.0")
+    x.xkb_context_new.restype = ctypes.c_void_p
+    x.xkb_keymap_new_from_names.restype = ctypes.c_void_p
+    x.xkb_keymap_new_from_names.argtypes = [ctypes.c_void_p, ctypes.POINTER(Noms), ctypes.c_int]
+    for f in ("xkb_keymap_min_keycode", "xkb_keymap_max_keycode"):
+        getattr(x, f).argtypes = [ctypes.c_void_p]
+    x.xkb_keymap_num_levels_for_key.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32]
+    x.xkb_keymap_key_get_syms_by_level.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32,
+                                                   ctypes.c_uint32, ctypes.POINTER(ctypes.POINTER(ctypes.c_uint32))]
+    ctx = x.xkb_context_new(0)
+    km = x.xkb_keymap_new_from_names(ctx, ctypes.byref(Noms(b"evdev", b"pc105", lay.encode(), var.encode(), b"")), 0)
+    if not km:
+        return {}
+    t = {}
+    for kc in range(x.xkb_keymap_min_keycode(km), x.xkb_keymap_max_keycode(km) + 1):
+        code = kc - 8
+        if code <= 0 or code > 248:
+            continue
+        for niv in range(min(x.xkb_keymap_num_levels_for_key(km, kc, 0), 4)):
+            p = ctypes.POINTER(ctypes.c_uint32)()
+            for i in range(x.xkb_keymap_key_get_syms_by_level(km, kc, 0, niv, ctypes.byref(p))):
+                sym = p[i]
+                if sym not in t or niv < t[sym][1] * 1 + t[sym][2] * 2:
+                    t[sym] = (code, niv & 1 == 1, niv >= 2)
+    return t
 
 
 def lire(s, n):
@@ -113,6 +165,7 @@ def client(s, L, H, tact, clav):
     pf = struct.pack(">BBBBHHHBBBxxx", 32, 24, 0, 1, 255, 255, 255, 16, 8, 0)
     s.sendall(struct.pack(">HH", L, H) + pf + struct.pack(">I", len(nom)) + nom)
     doigt, tid = False, 0
+    tenus, ancien_masque = {}, 0
     pf = (32, 24, 0, 1, 255, 255, 255, 16, 8, 0)
     while True:
         t = lire(s, 1)[0]
@@ -133,16 +186,64 @@ def client(s, L, H, tact, clav):
             s.sendall(struct.pack(">BxHHHHHi", 0, 1, 0, 0, L, H, 0) + convertir(rgb, pf))
             time.sleep(0.15)
         elif t == 4:                             # KeyEvent
-            bas, sym = struct.unpack(">Bxxi", lire(s, 7))
-            k = TOUCHES.get(sym)
-            if k is None and 0x41 <= sym <= 0x5a:
-                k = TOUCHES.get(sym + 0x20)
-            if k is not None:
-                clav.write(e.EV_KEY, k, 1 if bas else 0)
+            bas, sym = struct.unpack(">BxxI", lire(s, 7))
+            if sym in MODIFS:                    # Shift, Ctrl, Alt, AltGr, Super : tels quels
+                tenus[sym] = bool(bas)
+                clav.write(e.EV_KEY, MODIFS[sym], 1 if bas else 0)
                 clav.syn()
+            elif sym in TOUCHES and sym not in XKB:
+                clav.write(e.EV_KEY, TOUCHES[sym], 1 if bas else 0)
+                clav.syn()
+            elif sym in XKB:
+                code, maj, altgr = XKB[sym]
+                if not bas:
+                    clav.write(e.EV_KEY, code, 0)
+                    clav.syn()
+                    continue
+                shift_tenu = tenus.get(0xffe1) or tenus.get(0xffe2)
+                ctrl_alt = tenus.get(0xffe3) or tenus.get(0xffe4) or tenus.get(0xffe9) or tenus.get(0xffeb)
+                ajuste = []
+                if not ctrl_alt and maj != bool(shift_tenu):  # le caractere demande decide de Shift
+                    ajuste.append((e.KEY_LEFTSHIFT, maj))
+                    if not maj and tenus.get(0xffe2):
+                        ajuste.append((e.KEY_RIGHTSHIFT, False))
+                if altgr and not (tenus.get(0xffea) or tenus.get(0xfe03)):
+                    ajuste.append((e.KEY_RIGHTALT, True))
+                for k, v in ajuste:
+                    clav.write(e.EV_KEY, k, 1 if v else 0)
+                clav.syn()
+                clav.write(e.EV_KEY, code, 1)
+                clav.syn()
+                if ajuste:                       # on relache tout de suite, et on remet les modificateurs
+                    clav.write(e.EV_KEY, code, 0)
+                    for k, v in ajuste:
+                        clav.write(e.EV_KEY, k, 0 if v else 1)
+                    clav.syn()
         elif t == 5:                             # PointerEvent
             masque, x, y = struct.unpack(">BHH", lire(s, 5))
             x, y = min(x, L - 1), min(y, H - 1)
+            molette = masque & 0x78              # boutons 4..7 : molette haut/bas/gauche/droite
+            if molette and not doigt and not (molette & ancien_masque):
+                dx = {0x20: 40, 0x40: -40}.get(molette & 0x60, 0)
+                dy = {0x08: 40, 0x10: -40}.get(molette & 0x18, 0)
+                tid = (tid + 1) % 65535
+                tact.write(e.EV_ABS, e.ABS_MT_SLOT, 0)
+                tact.write(e.EV_ABS, e.ABS_MT_TRACKING_ID, tid)
+                for i in range(6):
+                    px = max(0, min(L - 1, x + dx * i // 5))
+                    py = max(0, min(H - 1, y + dy * i // 5))
+                    tact.write(e.EV_ABS, e.ABS_MT_POSITION_X, px)
+                    tact.write(e.EV_ABS, e.ABS_MT_POSITION_Y, py)
+                    tact.write(e.EV_ABS, e.ABS_X, px)
+                    tact.write(e.EV_ABS, e.ABS_Y, py)
+                    if i == 0:
+                        tact.write(e.EV_KEY, e.BTN_TOUCH, 1)
+                    tact.syn()
+                    time.sleep(0.012)
+                tact.write(e.EV_ABS, e.ABS_MT_TRACKING_ID, -1)
+                tact.write(e.EV_KEY, e.BTN_TOUCH, 0)
+                tact.syn()
+            ancien_masque = masque
             appui = bool(masque & 1)
             if appui and not doigt:
                 tid = (tid + 1) % 65535
@@ -166,7 +267,12 @@ def client(s, L, H, tact, clav):
             return
 
 
+XKB = {}
+
+
 def main():
+    global XKB
+    XKB = table_xkb(*disposition())
     while True:
         try:
             L, H, _ = capture()
@@ -179,7 +285,9 @@ def main():
                               (e.ABS_MT_TRACKING_ID, AbsInfo(0, 0, 65535, 0, 0, 0)),
                               (e.ABS_MT_POSITION_X, ax), (e.ABS_MT_POSITION_Y, ay)]},
                   name="c54x vnc tactile", input_props=[e.INPUT_PROP_DIRECT])
-    clav = UInput({e.EV_KEY: sorted(set(TOUCHES.values()))}, name="c54x vnc clavier")
+    clav = UInput({e.EV_KEY: sorted(set(TOUCHES.values()) | set(MODIFS.values()) |
+                                    {c for c, _, _ in XKB.values()} | {e.KEY_RIGHTALT})},
+                  name="c54x vnc clavier")
     srv = socket.socket(socket.AF_INET6 if False else socket.AF_INET)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind(("0.0.0.0", PORT))
