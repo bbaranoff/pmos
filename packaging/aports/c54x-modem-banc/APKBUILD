@@ -8,7 +8,7 @@
 # pas un appel sur son propre banc : le banc d'un PC est la voie normale.
 pkgname=c54x-modem-banc
 pkgver=0.1.0
-pkgrel=0
+pkgrel=1
 pkgdesc="c54x.org : le modem AT d'un banc GSM (local ou d'un PC) pour ModemManager"
 url="https://c54x.org"
 arch="noarch"
@@ -16,7 +16,7 @@ license="GPL-3.0-or-later"
 options="!check"
 depends="python3 modemmanager openssh-server"
 install="$pkgname.post-install $pkgname.post-upgrade $pkgname.pre-deinstall"
-_phonesim=f468a560fe992a907d1a2cf9c618ae3b3ff65a89
+_phonesim=1498ae05d8d6b6026a316b0f5d4076ad3450fd06
 source="
 	c54x-modem-pty
 	c54x-modem-pty.service
